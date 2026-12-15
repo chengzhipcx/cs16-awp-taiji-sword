@@ -38,3 +38,78 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 7
+
+  deploy:
+    name: Deploy to Kimi static hosting
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: website-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Download static site
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: site
+
+      - name: Refresh deployment token and rotate its secret
+        env:
+          KIMIX_REFRESH_TOKEN: ${{ secrets.KIMIX_REFRESH_TOKEN }}
+          KIMIX_INSTANCE_ID: ${{ secrets.KIMIX_INSTANCE_ID }}
+          GH_TOKEN: ${{ secrets.REPO_ADMIN_TOKEN }}
+        run: |
+          set -euo pipefail
+          payload="$(jq -n --arg refresh_token "$KIMIX_REFRESH_TOKEN" '{refresh_token: $refresh_token}')"
+          response="$(curl --fail --silent --show-error \
+            -X POST \
+            -H 'Content-Type: application/json' \
+            -H 'User-Agent: kimix-github-actions/1.0' \
+            -H "Idempotency-Key: ${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            -H "X-AgentGW-Instance-ID: ${KIMIX_INSTANCE_ID}" \
+            -d "$payload" \
+            https://agent-gw.kimi.com/coding/v1/auth/token/refresh)"
+          access_token="$(jq -r '.access_token // .tokens.access_token // .session.access_token // empty' <<< "$response")"
+          new_refresh_token="$(jq -r '.refresh_token // .tokens.refresh_token // .session.refresh_token // empty' <<< "$response")"
+          if [[ -z "$access_token" || -z "$new_refresh_token" ]]; then
+            echo 'The token refresh response did not contain the expected tokens.'
+            exit 1
+          fi
+          echo "::add-mask::${access_token}"
+          echo "::add-mask::${new_refresh_token}"
+          echo "KIMI_AGENT_API_KEY=${access_token}" >> "$GITHUB_ENV"
+          gh secret set KIMIX_REFRESH_TOKEN \
+            --body "$new_refresh_token" \
+            --repo "$GITHUB_REPOSITORY"
+
+      - name: Install Kimix CLI
+        run: |
+          curl -fsSL https://cdn.kimi.com/agentgw/kimix/install.sh | bash
+          echo "$HOME/.kimi-work/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Package and validate static site
+        run: |
+          cd site
+          zip -r "$RUNNER_TEMP/site-bundle.zip" .
+          kimix website validate static "$RUNNER_TEMP/site-bundle.zip"
+
+      - name: Publish website
+        run: |
+          kimix website publish 1a278403-89a2-8596-8000-000065688438 \
+            static "$RUNNER_TEMP/site-bundle.zip" \
+            --description "GitHub Actions ${GITHUB_SHA::7}" \
+            --wait \
+            --json
+
+      - name: Verify public deployment
+        run: |
+          curl --fail --silent --show-error --retry 3 --retry-delay 2 \
+            https://cs16-taiji.ok.kimi.link/ \
+            --output "$RUNNER_TEMP/published.html"
+          grep -F '<title>CS 1.6 练狙场 · 太极剑法修习场 (awp_taiji)</title>' \
+            "$RUNNER_TEMP/published.html"

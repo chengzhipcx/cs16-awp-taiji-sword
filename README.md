@@ -92,9 +92,11 @@ npm run preview
 
 仓库使用 GitHub Actions 自动检查构建：
 
-- 向 `main` 分支推送代码或创建 Pull Request 时触发，也支持手动运行。
+- 向 `main` 分支推送代码或创建 Pull Request 时触发，也支持手动运行构建检查。
 - 使用 Node.js 20 执行 `npm ci` 和 `npm run build`。
 - 构建成功后，将 `dist/` 保存为可下载的工作流产物，保留 7 天。
+- 推送到 `main` 且构建成功后，自动部署到 [cs16-taiji.ok.kimi.link](https://cs16-taiji.ok.kimi.link)，并验证公开页面。
+- 发布凭据保存在 GitHub Actions 加密 Secrets 中；每次部署都会轮换刷新令牌，PR 不会执行部署或读取发布凭据。
 
 工作流定义位于 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。
 
