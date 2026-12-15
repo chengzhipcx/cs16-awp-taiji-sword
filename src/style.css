@@ -1,0 +1,527 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1a1712;
+  font-family: "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+#game-canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* ===== HUD ===== */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+}
+
+/* CS 1.6 雷达 */
+#radar-wrap {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+#radar-canvas {
+  border-radius: 50%;
+  border: 2px solid rgba(132, 198, 128, 0.7);
+  background: rgba(16, 36, 20, 0.72);
+  box-shadow: 0 0 18px rgba(0, 0, 0, 0.55), inset 0 0 22px rgba(70, 180, 90, 0.18);
+}
+
+#map-label {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: #f6b93b;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  background: rgba(0, 0, 0, 0.45);
+  padding: 2px 8px;
+  border-radius: 3px;
+  border: 1px solid rgba(246, 185, 59, 0.3);
+}
+
+/* 顶部模式状态栏 */
+#top-bar {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+#mode-pill,
+#sniper-pill,
+#bgm-pill {
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 3px;
+  background: rgba(18, 22, 18, 0.72);
+  border: 1px solid rgba(255, 196, 78, 0.45);
+  color: #ffd57a;
+  letter-spacing: 0.5px;
+  text-shadow: 0 1px 2px #000;
+}
+
+#sniper-pill.on {
+  border-color: rgba(255, 92, 74, 0.85);
+  background: rgba(74, 18, 14, 0.78);
+  color: #ffb0a3;
+}
+
+#sniper-pill.off,
+#bgm-pill.off {
+  opacity: 0.72;
+  color: #c7c2b0;
+  border-color: rgba(200, 194, 176, 0.3);
+}
+
+#bgm-pill.on {
+  border-color: rgba(120, 224, 180, 0.75);
+  color: #9bf5d0;
+}
+
+/* CS 经典右上角 Kill Feed */
+#kill-feed {
+  position: absolute;
+  top: 16px;
+  right: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  width: 360px;
+}
+
+.kill-item {
+  font-size: 13px;
+  padding: 4px 10px;
+  background: rgba(12, 14, 12, 0.65);
+  border-right: 3px solid #f6b93b;
+  color: #f4e6c1;
+  text-shadow: 0 1px 2px #000;
+  animation: feedIn 0.2s ease-out;
+  white-space: nowrap;
+}
+
+.kill-item .attacker {
+  color: #82ccdd;
+  font-weight: 700;
+}
+
+.kill-item .weapon {
+  color: #f6b93b;
+  margin: 0 6px;
+  font-weight: 600;
+}
+
+.kill-item .victim {
+  color: #ff7979;
+  font-weight: 700;
+}
+
+@keyframes feedIn {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* CS 1.6 经典动态绿色准星 */
+#crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  --gap: 6px;
+}
+
+.ch-line {
+  position: absolute;
+  background: rgba(88, 255, 110, 0.92);
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.9);
+  transition: transform 0.08s ease-out;
+}
+
+.ch-top {
+  width: 2px;
+  height: 9px;
+  left: 50%;
+  bottom: calc(50% + var(--gap));
+  transform: translateX(-50%);
+}
+
+.ch-bottom {
+  width: 2px;
+  height: 9px;
+  left: 50%;
+  top: calc(50% + var(--gap));
+  transform: translateX(-50%);
+}
+
+.ch-left {
+  height: 2px;
+  width: 9px;
+  top: 50%;
+  right: calc(50% + var(--gap));
+  transform: translateY(-50%);
+}
+
+.ch-right {
+  height: 2px;
+  width: 9px;
+  top: 50%;
+  left: calc(50% + var(--gap));
+  transform: translateY(-50%);
+}
+
+.ch-dot {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  background: rgba(140, 255, 155, 0.9);
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+#parry-ring {
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 224, 128, 0);
+  transform: scale(0.7);
+  transition: all 0.14s ease-out;
+}
+
+#parry-ring.active {
+  border-color: rgba(255, 224, 128, 0.95);
+  box-shadow: 0 0 18px rgba(255, 212, 92, 0.7), inset 0 0 12px rgba(255, 232, 148, 0.5);
+  transform: scale(1.15);
+}
+
+/* 招式书法提示 */
+#move-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 112px;
+  transform: translateX(-50%);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+#move-banner.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(-6px);
+}
+
+#move-name {
+  font-family: "KaiTi", "STKaiti", "FangSong", serif;
+  font-size: 38px;
+  font-weight: 700;
+  letter-spacing: 6px;
+  color: #fff5d6;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9), 0 0 24px rgba(246, 192, 72, 0.55);
+}
+
+#move-verse {
+  margin-top: 4px;
+  font-size: 13px;
+  letter-spacing: 2px;
+  color: #e6d7b0;
+  text-shadow: 0 1px 4px #000;
+}
+
+/* 弹反金光闪屏 */
+#parry-flash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, rgba(255, 230, 130, 0.34) 0%, rgba(255, 190, 50, 0) 70%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease-out;
+}
+
+#parry-flash.flash {
+  opacity: 1;
+  transition: none;
+}
+
+/* 底部招式槽 */
+#skill-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 66px;
+  padding: 5px 7px;
+  background: rgba(18, 22, 16, 0.72);
+  border: 1px solid rgba(245, 188, 66, 0.3);
+  border-radius: 3px;
+  color: #d8c89e;
+  transition: all 0.12s ease;
+}
+
+.slot .k {
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  color: #f6b93b;
+}
+
+.slot .n {
+  font-size: 12px;
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.slot.active {
+  border-color: #ffe07d;
+  background: rgba(120, 88, 20, 0.72);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(255, 206, 77, 0.45);
+  transform: translateY(-2px);
+}
+
+/* 左下 & 右下 CS 1.6 复古数字 HUD */
+#hud-left {
+  position: absolute;
+  left: 22px;
+  bottom: 18px;
+  display: flex;
+  gap: 24px;
+  align-items: flex-end;
+}
+
+#hud-right {
+  position: absolute;
+  right: 22px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.cs-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: #ffa826;
+  text-shadow: 0 0 10px rgba(255, 168, 38, 0.4), 0 2px 3px rgba(0, 0, 0, 0.95);
+  background: rgba(10, 12, 10, 0.42);
+  padding: 4px 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 168, 38, 0.22);
+}
+
+.cs-icon {
+  font-size: 24px;
+  font-weight: 900;
+}
+
+.cs-num {
+  font-family: Consolas, "Lucida Console", monospace;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.cs-sub {
+  font-size: 12px;
+  color: #d9b87a;
+}
+
+#hud-hints {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  color: #dfd6bd;
+  background: rgba(10, 12, 10, 0.55);
+  padding: 4px 10px;
+  border-radius: 3px;
+  text-shadow: 0 1px 2px #000;
+}
+
+#hud-hints b {
+  color: #ffd57a;
+}
+
+/* 窄/常规视口响应式布局：防止底部 HUD 与快捷招式栏边缘相接 */
+@media (max-width: 1440px) {
+  #skill-bar {
+    bottom: 84px;
+    gap: 4px;
+  }
+  .slot {
+    min-width: 58px;
+    padding: 4px 5px;
+  }
+  #move-banner {
+    bottom: 150px;
+  }
+  .cs-num {
+    font-size: 26px;
+  }
+}
+
+/* ===== CS 1.6 风格菜单面板 ===== */
+#overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(14, 15, 12, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 30;
+}
+
+#overlay.hidden {
+  display: none;
+}
+
+.cs-panel {
+  width: min(860px, 92vw);
+  background: linear-gradient(180deg, rgba(46, 52, 42, 0.96), rgba(30, 35, 28, 0.97));
+  border: 2px solid #7f8c72;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  color: #e9e4d4;
+}
+
+.cs-header {
+  padding: 16px 22px;
+  background: rgba(20, 24, 19, 0.78);
+  border-bottom: 1px solid #636e58;
+}
+
+.cs-title {
+  font-size: 22px;
+  font-weight: 800;
+  color: #ffbe3d;
+  letter-spacing: 1.5px;
+  text-shadow: 0 2px 4px #000;
+}
+
+.cs-subtitle {
+  margin-top: 4px;
+  font-size: 13px;
+  color: #b7c2aa;
+  font-family: Consolas, monospace;
+}
+
+.cs-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  padding: 20px 24px 24px;
+}
+
+@media (max-width: 720px) {
+  .cs-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cs-col h3 {
+  font-size: 14px;
+  color: #ffd06b;
+  margin-bottom: 10px;
+  margin-top: 12px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 208, 107, 0.25);
+}
+
+.cs-col h3:first-child {
+  margin-top: 0;
+}
+
+.cs-col ul {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #dcd6c2;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  font-family: Consolas, monospace;
+  font-size: 12px;
+  color: #ffe394;
+  background: #232820;
+  border: 1px solid #6d7963;
+  border-radius: 3px;
+  box-shadow: inset 0 -1px 0 #141712;
+}
+
+.cs-actions {
+  margin-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cs-btn {
+  padding: 11px 16px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  cursor: pointer;
+  border: 1px solid #8c987e;
+  background: #3d4637;
+  color: #efe9d5;
+  transition: all 0.14s ease;
+}
+
+.cs-btn:hover {
+  background: #4e5946;
+  border-color: #ffd06b;
+  color: #fff;
+}
+
+.cs-btn.primary {
+  background: linear-gradient(180deg, #c9861f, #9c6111);
+  border-color: #ffd57a;
+  color: #fffaf0;
+}
+
+.cs-btn.primary:hover {
+  background: linear-gradient(180deg, #df9928, #b57116);
+}

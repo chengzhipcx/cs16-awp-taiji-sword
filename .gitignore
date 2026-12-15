@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.workbuddy/
+.wbapp_*.genie
+
+.env
+.env.*
+!.env.example
+
+site-bundle.zip
+verify-*.html
+pack_site.py
+
+*.log
+.DS_Store
