@@ -1,6 +1,11 @@
 # CS 1.6 练狙场 · 太极剑法修习场
 
+[![CI](https://github.com/chengzhipcx/cs16-awp-taiji-sword/actions/workflows/ci.yml/badge.svg)](https://github.com/chengzhipcx/cs16-awp-taiji-sword/actions/workflows/ci.yml)
+[![在线体验](https://img.shields.io/badge/demo-online-brightgreen)](https://cs16-taiji.ok.kimi.link)
+
 一个把 **CS 1.6 练狙场**与**三十二式太极剑**结合起来的浏览器 3D 小游戏。
+
+![太极剑修习场游戏封面](docs/images/gameplay-cover.png)
 
 你可以在第一人称与第三人称之间切换，练习连招、释放剑气、击倒 CS 风格标靶；也可以开启 AWP 御剑靶场，在狙击弹临近时用「云剑化劲」完成四两拨千斤式的弹反。
 
@@ -9,6 +14,8 @@
 ## 在线体验
 
 👉 **[立即进入太极剑修习场](https://cs16-taiji.ok.kimi.link)**
+
+![第三人称太极套路与 AWP 御剑靶场演示](docs/images/gameplay-demo.gif)
 
 建议使用桌面端 Chrome、Edge 或其他支持 WebGL 的现代浏览器，并佩戴耳机体验。进入页面后点击「进入练狙场修习太极剑」，浏览器会请求锁定鼠标；按 `Esc` 可释放鼠标。
 
@@ -81,6 +88,16 @@ npm run preview
 
 构建结果输出到 `dist/`，可部署到任意静态网站托管服务。
 
+## 持续集成
+
+仓库使用 GitHub Actions 自动检查构建：
+
+- 向 `main` 分支推送代码或创建 Pull Request 时触发，也支持手动运行。
+- 使用 Node.js 20 执行 `npm ci` 和 `npm run build`。
+- 构建成功后，将 `dist/` 保存为可下载的工作流产物，保留 7 天。
+
+工作流定义位于 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。
+
 ## 技术栈
 
 - **Three.js**：WebGL 场景、角色与武器建模、动画、光照、阴影和特效
@@ -93,6 +110,8 @@ npm run preview
 
 ```text
 .
+├── .github/workflows/  # GitHub Actions 自动构建工作流
+├── docs/images/        # README 游戏封面与演示 GIF
 ├── index.html          # 页面结构、启动菜单与 HUD
 ├── package.json        # 项目依赖和 npm 脚本
 ├── package-lock.json   # 依赖版本锁定
