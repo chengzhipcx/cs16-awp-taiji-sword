@@ -47,48 +47,151 @@ export const TAIJI_MOVES = {
   },
   combo3: {
     id: 'combo3',
-    name: '斜飞势 · 撩剑',
-    verse: '顺势划弧，以柔克刚牵动四方气韵',
-    duration: 0.62,
-    qiCost: 4,
-    reach: 4.8,
+    name: '斜飞势 · 双弧撩剑',
+    verse: '顺势划双弧，交叉青虹斩裂长空',
+    duration: 0.56,
+    qiCost: 3,
+    reach: 5.0,
     projectile: true,
-    projSpeed: 38,
-    projShape: 'arc',
-    projColor: 0x9de8ff,
-    parryWindow: [0.12, 0.46],
+    projCount: 2,
+    projSpeed: 42,
+    projShape: 'cross',
+    projColor: 0x8ef5ff,
+    parryWindow: [0.1, 0.45],
     sound: 'soft',
-    trailColor: 0x99ecff,
+    trailColor: 0x7ef2ff,
     pose(t) {
-      const a = t * Math.PI * 1.15;
+      const a = t * Math.PI * 1.2;
       return {
-        pos: [0.46 - Math.sin(a) * 0.85, -0.3 + Math.sin(a * 0.85) * 0.36, -0.54 - Math.sin(t * Math.PI) * 0.28],
-        rot: [-0.35 - Math.sin(a) * 0.45, 0.9 - t * 2.1, -1.1 + t * 2.0],
-        bodyYaw: 0.4 - t * 0.9,
+        pos: [0.46 - Math.sin(a) * 0.92, -0.26 + Math.sin(a * 0.85) * 0.38, -0.52 - Math.sin(t * Math.PI) * 0.3],
+        rot: [-0.35 - Math.sin(a) * 0.5, 0.95 - t * 2.2, -1.15 + t * 2.1],
+        bodyYaw: 0.45 - t * 0.95,
+      };
+    },
+  },
+  combo3b: {
+    id: 'combo3b',
+    name: '凤凰点头 · 三连星刺',
+    verse: '电光火石三连点，星芒剑针贯敌胸',
+    duration: 0.54,
+    qiCost: 6,
+    reach: 5.2,
+    projectile: true,
+    projCount: 3,
+    projSpeed: 58,
+    projShape: 'pierce',
+    projColor: 0xb0ffff,
+    parryWindow: [0.08, 0.4],
+    sound: 'sharp',
+    trailColor: 0xa6f9ff,
+    pose(t) {
+      const pulse = Math.sin(t * Math.PI * 3);
+      return {
+        pos: [0.22 - Math.abs(pulse) * 0.14 + Math.cos(t * Math.PI * 6) * 0.06, -0.16 + Math.sin(t * Math.PI * 6) * 0.08, -0.52 - Math.abs(pulse) * 0.52],
+        rot: [-1.46 + pulse * 0.12, 0.04, t * Math.PI * 2],
+        bodyYaw: 0.25 + pulse * 0.18,
       };
     },
   },
   combo4: {
     id: 'combo4',
-    name: '青龙出水',
-    verse: '腰胯发劲，顺剑平刺气贯长虹',
-    duration: 0.68,
-    qiCost: 8,
-    reach: 5.4,
+    name: '青龙出水 · 破军斩',
+    verse: '腰胯合劲龙吟起，金色破军气贯长虹',
+    duration: 0.66,
+    qiCost: 10,
+    reach: 6.0,
     projectile: true,
-    projSpeed: 54,
-    projShape: 'pierce',
-    projColor: 0xffe07d,
-    parryWindow: [0.1, 0.42],
+    piercing: true,
+    projSpeed: 60,
+    projShape: 'dragon',
+    projColor: 0xffd859,
+    parryWindow: [0.08, 0.45],
     sound: 'heavy',
-    trailColor: 0xffe48a,
+    trailColor: 0xffdf72,
     pose(t) {
-      // 先蓄后发
-      const thrust = t < 0.28 ? -Math.sin((t / 0.28) * Math.PI * 0.5) * 0.22 : Math.sin(((t - 0.28) / 0.72) * Math.PI) * 0.68;
+      const thrust = t < 0.24 ? -Math.sin((t / 0.24) * Math.PI * 0.5) * 0.24 : Math.sin(((t - 0.24) / 0.76) * Math.PI) * 0.74;
       return {
-        pos: [0.24 - Math.max(0, thrust) * 0.22, -0.2 + Math.max(0, thrust) * 0.08, -0.5 - thrust],
-        rot: [-1.42, 0.05, -0.15 + t * Math.PI * 2],
-        bodyYaw: thrust * 0.65,
+        pos: [0.24 - Math.max(0, thrust) * 0.24, -0.18 + Math.max(0, thrust) * 0.1, -0.48 - thrust],
+        rot: [-1.45, 0.05, -0.15 + t * Math.PI * 2.5],
+        bodyYaw: thrust * 0.75,
+      };
+    },
+  },
+  taijiRing: {
+    id: 'taijiRing',
+    name: '太极回风 · 八卦斩',
+    verse: '连击派生！周身旋出八卦剑环，震敌弹反',
+    duration: 0.72,
+    qiCost: 14,
+    reach: 6.8,
+    aoeRadius: 6.8,
+    isParry: true,
+    projectile: false,
+    parryWindow: [0.04, 0.68],
+    sound: 'cloud',
+    trailColor: 0xffde70,
+    pose(t) {
+      const ang = t * Math.PI * 4;
+      return {
+        pos: [Math.cos(ang) * 0.42, -0.16 + Math.sin(ang) * 0.2, -0.62],
+        rot: [-1.05, Math.sin(ang) * 1.15, ang * 0.8],
+        bodyYaw: t * Math.PI * 2,
+      };
+    },
+  },
+  dashSlash: {
+    id: 'dashSlash',
+    name: '瞬步拔剑 · 一闪',
+    verse: '游身步派生！踏雪瞬影，翡翠巨弧横斩',
+    duration: 0.46,
+    qiCost: 8,
+    reach: 6.4,
+    projectile: true,
+    piercing: true,
+    projSpeed: 64,
+    projShape: 'crescent',
+    projColor: 0x2effb8,
+    parryWindow: [0.04, 0.36],
+    sound: 'sharp',
+    trailColor: 0x2effb8,
+    pose(t) {
+      const sweep = -1 + t * 2;
+      return {
+        pos: [-sweep * 0.65, -0.18 + Math.sin(t * Math.PI) * 0.12, -0.58 - Math.sin(t * Math.PI) * 0.36],
+        rot: [-1.18, sweep * 1.45, 1.42],
+        bodyYaw: sweep * 1.05,
+      };
+    },
+  },
+  wanjian: {
+    id: 'wanjian',
+    name: '万剑归宗 · 两仪剑阵',
+    verse: '两仪生四象，八柄青金剑灵御空齐诛群敌！',
+    duration: 0.92,
+    qiCost: 22,
+    reach: 6.2,
+    isUltimate: true,
+    isParry: true,
+    projectile: false,
+    parryWindow: [0.05, 0.75],
+    sound: 'ultimate',
+    trailColor: 0xffe47a,
+    pose(t) {
+      // 前 0.4s 竖剑结阵，后 0.6s 挥剑前指唤万剑齐射
+      if (t < 0.42) {
+        const u = t / 0.42;
+        return {
+          pos: [0.16 - u * 0.14, -0.22 + u * 0.28, -0.6],
+          rot: [-0.25 + u * 0.2, 0.08, -0.05],
+          bodyYaw: -u * 0.25,
+        };
+      }
+      const d = (t - 0.42) / 0.58;
+      const s = Math.sin(d * Math.PI);
+      return {
+        pos: [0.02 + d * 0.18, 0.06 - d * 0.22, -0.6 - s * 0.45],
+        rot: [-1.52, 0, 0],
+        bodyYaw: 0.45 * s,
       };
     },
   },
@@ -257,85 +360,184 @@ export const ROUTINE_SEQUENCE = [
   'combo1',
   'combo2',
   'combo3',
+  'combo3b',
+  'taijiRing',
   'skill1',
-  'parry',
   'skill3',
   'skill2',
-  'skill4',
   'skill5',
   'combo4',
 ];
 
+/** 生成精细菱格缠绳剑柄贴图（深棕丝绳交叉编织 + 暗金微边） */
+function createSwordGripTexture() {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+
+  // 底层深檀木/黑鲨皮
+  ctx.fillStyle = '#241812';
+  ctx.fillRect(0, 0, 128, 256);
+
+  // 交叉菱形缠绳绑带
+  const step = 28;
+  for (let y = -128; y < 384; y += step) {
+    // 左斜绳
+    ctx.strokeStyle = '#5c3c24';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(128, y + 64);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(218, 178, 108, 0.25)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, y - 3);
+    ctx.lineTo(128, y + 61);
+    ctx.stroke();
+
+    // 右斜绳
+    ctx.strokeStyle = '#472d1b';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(128, y);
+    ctx.lineTo(0, y + 64);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(20, 12, 8, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(128, y + 4);
+    ctx.lineTo(0, y + 68);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
 /**
- * 构建精致 3D 七星太极剑（含青铜护手、寒光双刃剑身、动态物理剑穗）
+ * 构建精致 3D 七星太极剑（菱格缠绳剑柄、如意云纹青铜护手、寒光七星剑身、动态物理剑穗）
  */
 export function createTaijiSword(scale = 1) {
   const root = new THREE.Group();
   root.scale.setScalar(scale);
 
   const bronzeMat = new THREE.MeshStandardMaterial({
-    color: 0xc99c4c,
-    metalness: 0.72,
-    roughness: 0.32,
+    color: 0xcfa24f,
+    metalness: 0.78,
+    roughness: 0.28,
+  });
+  const antiqueBronzeMat = new THREE.MeshStandardMaterial({
+    color: 0x8e6b30,
+    metalness: 0.7,
+    roughness: 0.4,
   });
   const bladeMat = new THREE.MeshStandardMaterial({
-    color: 0xe6eff5,
-    metalness: 0.88,
-    roughness: 0.16,
+    color: 0xe8f1f7,
+    metalness: 0.9,
+    roughness: 0.14,
     emissive: 0x162630,
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.24,
   });
-  const gripMat = new THREE.MeshLambertMaterial({ color: 0x3b2618 });
+  const gripMat = new THREE.MeshStandardMaterial({
+    map: createSwordGripTexture(),
+    roughness: 0.78,
+    metalness: 0.08,
+  });
   const tasselMat = new THREE.MeshLambertMaterial({ color: 0xd93829 });
-  const goldBeadMat = new THREE.MeshStandardMaterial({ color: 0xf4c44e, metalness: 0.8, roughness: 0.25 });
+  const goldBeadMat = new THREE.MeshStandardMaterial({ color: 0xf4c44e, metalness: 0.82, roughness: 0.22 });
 
-  // 剑柄（绕 Y 轴，握点在原点，剑尖沿 +Y 方向）
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.02, 0.22, 8), gripMat);
-  grip.position.y = -0.02;
+  // 略呈椭圆形的传统缠绳剑柄（握点在原点 y=0，剑尖沿 +Y 方向）
+  const gripGeo = new THREE.CylinderGeometry(0.0175, 0.0195, 0.21, 14);
+  gripGeo.scale(1.06, 1, 0.88);
+  const grip = new THREE.Mesh(gripGeo, gripMat);
+  grip.position.y = -0.018;
   root.add(grip);
 
-  // 剑首铜配重
-  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 10), bronzeMat);
-  pommel.position.y = -0.145;
-  root.add(pommel);
-
-  // 经典云纹如意护手
-  const guardMain = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.032, 0.042), bronzeMat);
-  guardMain.position.y = 0.095;
-  root.add(guardMain);
-  [-0.072, 0.072].forEach((gx) => {
-    const wing = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), bronzeMat);
-    wing.position.set(gx, 0.105, 0);
-    root.add(wing);
+  // 剑柄上下青铜束箍（紧扣护手与剑首，细节立现）
+  [0.08, -0.118].forEach((cy) => {
+    const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.022, 14), bronzeMat);
+    ferrule.scale.set(1.08, 1, 0.9);
+    ferrule.position.y = cy;
+    root.add(ferrule);
   });
+
+  // 八角莲花剑首配重 + 穿穗小铜环
+  const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.02, 0.036, 8), bronzeMat);
+  pommel.position.y = -0.142;
+  const pommelCap = new THREE.Mesh(new THREE.SphereGeometry(0.02, 10, 8), antiqueBronzeMat);
+  pommelCap.position.y = -0.16;
+  const pommelRing = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.003, 6, 12), goldBeadMat);
+  pommelRing.position.y = -0.175;
+  root.add(pommel, pommelCap, pommelRing);
+
+  // 精雕如意云纹青铜护手（中心宝瓶凸脊 + 两侧流畅上卷云翼 + 吞口）
+  const guardCore = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.028, 0.044, 8), bronzeMat);
+  guardCore.scale.set(1.35, 1, 0.62);
+  guardCore.position.y = 0.105;
+  root.add(guardCore);
+
+  const guardBar = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.145, 10), bronzeMat);
+  guardBar.rotation.z = Math.PI / 2;
+  guardBar.scale.set(1, 1, 0.72);
+  guardBar.position.y = 0.098;
+  root.add(guardBar);
+
+  [-1, 1].forEach((dir) => {
+    // 两侧微翘如意云翼
+    const wing = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0085, 8, 14, Math.PI * 1.2), bronzeMat);
+    wing.position.set(dir * 0.072, 0.114, 0);
+    wing.rotation.z = dir > 0 ? -0.45 : Math.PI - 0.15;
+    root.add(wing);
+
+    const stud = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), goldBeadMat);
+    stud.position.set(dir * 0.044, 0.104, 0.016);
+    const studBack = stud.clone();
+    studBack.position.z = -0.016;
+    root.add(stud, studBack);
+  });
+
+  // 剑格吞口（护手与剑身平滑咬合的青铜包边）
+  const throat = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.052, 4), antiqueBronzeMat);
+  throat.scale.set(1.25, 1, 0.38);
+  throat.position.y = 0.145;
+  root.add(throat);
 
   // 菱形截面长剑身 + 剑尖
   const bladeLen = 0.88;
   const bladeGeo = new THREE.CylinderGeometry(0.005, 0.026, bladeLen, 4);
   bladeGeo.scale(1.25, 1, 0.34);
   const blade = new THREE.Mesh(bladeGeo, bladeMat);
-  blade.position.y = 0.11 + bladeLen / 2;
+  blade.position.y = 0.12 + bladeLen / 2;
   root.add(blade);
 
-  // 剑身七星金点装饰
+  // 剑身七星金点装饰（正反双面）
   for (let i = 0; i < 7; i++) {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(0.0048, 6, 6), goldBeadMat);
-    dot.position.set(0, 0.24 + i * 0.075, 0.0085);
-    root.add(dot);
+    dot.position.set(0, 0.25 + i * 0.075, 0.0088);
+    const dotBack = dot.clone();
+    dotBack.position.z = -0.0088;
+    root.add(dot, dotBack);
   }
 
   // 剑尖追踪空节点（用于生成动态剑气拖尾）
   const tipNode = new THREE.Object3D();
-  tipNode.position.set(0, 0.11 + bladeLen, 0);
+  tipNode.position.set(0, 0.12 + bladeLen, 0);
   root.add(tipNode);
 
   const midNode = new THREE.Object3D();
-  midNode.position.set(0, 0.11 + bladeLen * 0.45, 0);
+  midNode.position.set(0, 0.12 + bladeLen * 0.45, 0);
   root.add(midNode);
 
-  // 剑穗（双节铰链物理摆动）
+  // 剑穗（挂在剑首铜环下双节铰链物理摆动）
   const tasselPivot = new THREE.Group();
-  tasselPivot.position.set(0, -0.16, 0);
+  tasselPivot.position.set(0, -0.18, 0);
   root.add(tasselPivot);
 
   const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.12, 6), tasselMat);
@@ -568,35 +770,145 @@ export function createParryShieldMesh() {
 }
 
 /**
- * 生成远射剑气波网格
+ * 生成远射剑气波网格（支持月牙、十字双弧、破军龙卷、居合一闪巨弧、太极光环）
  */
 export function createSwordWaveMesh(shape = 'arc', color = 0x9de8ff) {
   const mat = new THREE.MeshBasicMaterial({
     color,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.88,
     side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
 
   if (shape === 'pierce') {
-    const geo = new THREE.ConeGeometry(0.22, 1.85, 8);
+    const geo = new THREE.ConeGeometry(0.22, 1.95, 8);
     geo.rotateX(-Math.PI / 2);
     return new THREE.Mesh(geo, mat);
   }
   if (shape === 'vertical') {
-    const geo = new THREE.RingGeometry(0.55, 1.05, 18, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    const geo = new THREE.RingGeometry(0.55, 1.12, 22, 1, -Math.PI * 0.44, Math.PI * 0.88);
     geo.rotateY(Math.PI / 2);
     return new THREE.Mesh(geo, mat);
   }
   if (shape === 'ring') {
-    const geo = new THREE.TorusGeometry(0.72, 0.08, 8, 28);
+    const geo = new THREE.TorusGeometry(0.75, 0.09, 8, 28);
     return new THREE.Mesh(geo, mat);
   }
+  if (shape === 'cross') {
+    const g = new THREE.Group();
+    const arcGeo = new THREE.RingGeometry(0.52, 1.04, 20, 1, -Math.PI * 0.42, Math.PI * 0.84);
+    const a1 = new THREE.Mesh(arcGeo, mat);
+    a1.rotation.set(Math.PI / 2, 0.55, Math.PI / 2);
+    const a2 = new THREE.Mesh(arcGeo, mat);
+    a2.rotation.set(Math.PI / 2, -0.55, Math.PI / 2);
+    g.add(a1, a2);
+    return g;
+  }
+  if (shape === 'crescent') {
+    const geo = new THREE.RingGeometry(0.72, 1.62, 26, 1, -Math.PI * 0.46, Math.PI * 0.92);
+    geo.rotateX(Math.PI / 2);
+    geo.rotateZ(Math.PI / 2);
+    return new THREE.Mesh(geo, mat);
+  }
+  if (shape === 'dragon') {
+    const g = new THREE.Group();
+    const spear = new THREE.Mesh(new THREE.ConeGeometry(0.38, 2.5, 10), mat);
+    spear.rotation.x = -Math.PI / 2;
+    const halo1 = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.075, 8, 24), mat);
+    halo1.position.z = -0.35;
+    const halo2 = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.06, 8, 20), mat);
+    halo2.position.z = 0.42;
+    g.add(spear, halo1, halo2);
+    return g;
+  }
   // 默认水平月牙弧形剑气
-  const geo = new THREE.RingGeometry(0.55, 1.08, 20, 1, -Math.PI * 0.42, Math.PI * 0.84);
+  const geo = new THREE.RingGeometry(0.55, 1.08, 22, 1, -Math.PI * 0.42, Math.PI * 0.84);
   geo.rotateX(Math.PI / 2);
   geo.rotateZ(Math.PI / 2);
   return new THREE.Mesh(geo, mat);
+}
+
+/** 万剑归宗 · 发光青金灵剑虚影（沿 +Z 指向飞行方向） */
+export function createSpiritSwordMesh(color = 0x8ef7ff) {
+  const g = new THREE.Group();
+  const bladeMat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff7cf,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const blade = new THREE.Mesh(new THREE.ConeGeometry(0.085, 1.35, 4), bladeMat);
+  blade.scale.set(1.25, 1, 0.35);
+  blade.rotation.x = Math.PI / 2;
+  blade.position.z = 0.28;
+
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.03, 1.05, 6), coreMat);
+  core.rotation.x = Math.PI / 2;
+  core.position.z = 0.16;
+
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.055), coreMat);
+  guard.position.z = -0.36;
+
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.065, 1.1, 6), bladeMat);
+  tail.rotation.x = -Math.PI / 2;
+  tail.position.z = -0.9;
+  tail.material = bladeMat.clone();
+  tail.material.opacity = 0.45;
+
+  g.add(blade, core, guard, tail);
+  return g;
+}
+
+/** 巨型太极八卦震荡光阵（用于太极回风·八卦斩 / 万剑归宗结阵） */
+export function createBaguaShockwaveMesh(color = 0xffe07d, radius = 2.6) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const outer = new THREE.Mesh(new THREE.RingGeometry(radius * 0.86, radius, 40), mat);
+  const mid = new THREE.Mesh(new THREE.RingGeometry(radius * 0.46, radius * 0.54, 32), mat);
+  // 八卦辐射金芒线
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(radius * 0.34, radius * 0.06), mat);
+    bar.position.set(Math.cos(a) * radius * 0.7, Math.sin(a) * radius * 0.7, 0);
+    bar.rotation.z = a + Math.PI / 2;
+    g.add(bar);
+  }
+  g.add(outer, mid);
+  return g;
+}
+
+/** 命中敌人瞬间炸开的凌厉 3D 剑痕十字光闪 */
+export function createSlashCrossMesh(color = 0xfff0a6) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.95,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const s1 = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.14), mat);
+  s1.rotation.z = Math.PI * 0.25 + (Math.random() - 0.5) * 0.3;
+  const s2 = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.1), mat);
+  s2.rotation.z = -Math.PI * 0.25 + (Math.random() - 0.5) * 0.3;
+  g.add(s1, s2);
+  return g;
 }

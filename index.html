@@ -18,9 +18,17 @@
 
       <!-- 顶部中央：模式状态 & 招式提示 -->
       <div id="top-bar">
+        <div id="alive-pill">敌方存活：<span id="alive-val">9 / 9</span></div>
         <div id="mode-pill">修习模式 · <span id="mode-status">自由演练</span></div>
-        <div id="sniper-pill" class="off">AWP 御剑靶场 [T]：关闭</div>
+        <div id="sniper-pill" class="off">敌方火力 [T]：智能演武</div>
         <div id="bgm-pill" class="off">古琴环境音 [M]：关闭</div>
+      </div>
+
+      <!-- 右侧中部：武侠连击评级 & 派生招式提示 -->
+      <div id="combo-hud">
+        <div id="combo-count">0 HIT</div>
+        <div id="combo-rank">行云流水</div>
+        <div id="combo-tip"></div>
       </div>
 
       <!-- 右上：CS 经典击杀 / 破靶播报 -->
@@ -47,8 +55,10 @@
 
       <!-- 底部快捷招式栏（类似 CS 武器槽） -->
       <div id="skill-bar">
-        <div class="slot" data-key="LMB"><span class="k">左键</span><span class="n">四式连剑</span></div>
-        <div class="slot" data-key="RMB"><span class="k">右键</span><span class="n">云剑化劲</span></div>
+        <div class="slot" data-key="LMB"><span class="k">左键</span><span class="n">五式连剑</span></div>
+        <div class="slot" data-key="RMB"><span class="k">右键</span><span class="n">云剑/八卦斩</span></div>
+        <div class="slot" data-key="C"><span class="k">C</span><span class="n">游身步</span></div>
+        <div class="slot" data-key="E"><span class="k">E</span><span class="n">万剑归宗</span></div>
         <div class="slot" data-key="1"><span class="k">1</span><span class="n">仙人指路</span></div>
         <div class="slot" data-key="2"><span class="k">2</span><span class="n">大魁星</span></div>
         <div class="slot" data-key="3"><span class="k">3</span><span class="n">燕子抄水</span></div>
@@ -102,22 +112,22 @@
               <li><kbd>V</kbd> 切换 <b>第一人称 / 第三人称</b>（观赏身法剑路）</li>
               <li><kbd>F</kbd> 挽剑花检视（致敬 CS 切刀检视）</li>
             </ul>
-            <h3>特色玩法：以剑御狙</h3>
+            <h3>智能实战对手（CS 1.6 战术 AI）</h3>
             <ul>
-              <li>按 <kbd>T</kbd> 开启 <b>AWP 御剑靶场</b>，对面狙击高台将瞄准开火</li>
-              <li>在 AWP 飞弹临近瞬间按 <kbd>右键</kbd>「云剑化劲」，触发<b>四两拨千斤</b>原路弹反击碎狙击靶！</li>
-              <li>也可使用 <kbd>1</kbd>「仙人指路」等剑气招式远程对狙破靶</li>
+              <li><b>持刀教官</b>主动绕步逼近、侧闪剑气，红光蓄力劈砍可用右键<b>金铁弹刀破防</b>！</li>
+              <li><b>CT 特警</b>会 CS 经典 ADAD 急停、小跳躲剑气并消音连发点射</li>
+              <li><b>AWP 狙击手</b>掩体下蹲隐蔽、闪身 Peek 激光锁头，右键可<b>四两拨千斤弹反</b>！</li>
+              <li>按 <kbd>T</kbd> 切换「智能演武 / 高压火力全开」</li>
             </ul>
           </div>
           <div class="cs-col">
-            <h3>太极剑法招式表</h3>
+            <h3>炫酷太极剑法连招表</h3>
             <ul>
-              <li><kbd>鼠标左键</kbd> 四式连剑（并步点剑 → 独立上刺 → 斜飞势 → 青龙出水）</li>
-              <li><kbd>鼠标右键</kbd> 太极云剑 · 揽雀尾化劲（气盾 / 弹反 AWP）</li>
-              <li><kbd>1</kbd> 仙人指路（远射剑气） &nbsp;|&nbsp; <kbd>2</kbd> 大魁星（凌空下劈）</li>
-              <li><kbd>3</kbd> 燕子抄水（贴地横扫） &nbsp;|&nbsp; <kbd>4</kbd> 左右拦扫（双鱼气场）</li>
-              <li><kbd>5</kbd> 海底捞月（上挑漩涡） &nbsp;|&nbsp; <kbd>Q</kbd> 套路自动连舞</li>
-              <li><kbd>M</kbd> 古琴环境音开关 &nbsp;|&nbsp; <kbd>R</kbd> 重置所有标靶</li>
+              <li><kbd>鼠标左键</kbd> <b>五式渐强连剑</b>（并步→上刺→双弧撩剑→三连星刺→青龙破军斩）</li>
+              <li><kbd>连击 + 右键</kbd> 派生 <b>太极回风 · 八卦斩</b>（360° 巨型八卦剑环震敌弹反）</li>
+              <li><kbd>C</kbd> <b>太极游身步</b>（瞬影闪避），闪避中接<kbd>左键</kbd>派生<b>瞬步拔剑 · 一闪</b>！</li>
+              <li><kbd>E</kbd> <b>万剑归宗 · 两仪剑阵</b>（悬空召唤 8 柄青金灵剑自动追踪齐诛群敌！）</li>
+              <li><kbd>1</kbd>–<kbd>5</kbd> 经典剑招 &nbsp;|&nbsp; <kbd>Q</kbd> 套路连舞 &nbsp;|&nbsp; <kbd>M</kbd> 古琴 &nbsp;|&nbsp; <kbd>R</kbd> 重置</li>
             </ul>
             <div class="cs-actions">
               <button id="btn-play" class="cs-btn primary">进入练狙场修习太极剑</button>

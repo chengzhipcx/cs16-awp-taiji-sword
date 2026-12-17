@@ -265,81 +265,239 @@ function createSwordFingerHand(skinMat) {
   return hand;
 }
 
-/** 构造精细分指右手握剑手掌（四指环握剑柄 + 对握大拇指，告别球团手） */
+/** 辅助函数：生成变径平滑解剖样条管（用于无缝圆润手指、拇指与手腕肌腱，彻底消除分段折角） */
+function createSmoothOrganicTube(points, radii, radialSegments = 12, tubularSegments = 20, mat) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const frames = curve.computeFrenetFrames(tubularSegments, false);
+
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let i = 0; i <= tubularSegments; i++) {
+    const t = i / tubularSegments;
+    const pt = curve.getPointAt(t);
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+
+    // 沿管长线性插值半径，实现指根略粗、指尖自然收细
+    const fIdx = t * (radii.length - 1);
+    const i0 = Math.floor(fIdx);
+    const i1 = Math.min(radii.length - 1, i0 + 1);
+    const r = THREE.MathUtils.lerp(radii[i0], radii[i1], fIdx - i0);
+
+    for (let j = 0; j <= radialSegments; j++) {
+      const v = (j / radialSegments) * Math.PI * 2;
+      const sin = Math.sin(v);
+      const cos = -Math.cos(v);
+      const nx = cos * N.x + sin * B.x;
+      const ny = cos * N.y + sin * B.y;
+      const nz = cos * N.z + sin * B.z;
+
+      positions.push(pt.x + r * nx, pt.y + r * ny, pt.z + r * nz);
+      normals.push(nx, ny, nz);
+      uvs.push(j / radialSegments, t);
+    }
+  }
+
+  for (let i = 0; i < tubularSegments; i++) {
+    for (let j = 0; j < radialSegments; j++) {
+      const a = i * (radialSegments + 1) + j;
+      const b = (i + 1) * (radialSegments + 1) + j;
+      const c = (i + 1) * (radialSegments + 1) + (j + 1);
+      const d = i * (radialSegments + 1) + (j + 1);
+      indices.push(a, b, d, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+
+  const mesh = new THREE.Mesh(geo, mat);
+  // 首尾端盖圆球，完全封闭无破面
+  const startCap = new THREE.Mesh(new THREE.SphereGeometry(radii[0], radialSegments, 8), mat);
+  startCap.position.set(...points[0]);
+  const endCap = new THREE.Mesh(new THREE.SphereGeometry(radii[radii.length - 1], radialSegments, 8), mat);
+  endCap.position.set(...points[points.length - 1]);
+
+  const g = new THREE.Group();
+  g.add(mesh, startCap, endCap);
+  return g;
+}
+
+/**
+ * 构造解剖级精细五指握剑右手（原点与剑柄中心重合，剑尖沿 +Y）
+ * - 使用平滑变径有机样条管塑造五根手指、大鱼际与连贯腕部过渡
+ * - 精准贴合剑柄外径 r=0.0195，零穿模、零缝隙、虎口饱满扣紧
+ */
 function createGripHand(skinMat) {
   const hand = new THREE.Group();
-
-  // 手背掌体（圆润流线型，自然贴合剑柄）
-  const palm = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), skinMat);
-  palm.scale.set(0.82, 1.24, 0.72);
-  palm.position.set(0.012, -0.01, 0.018);
-  hand.add(palm);
-
-  // 四根并排弯曲环握剑柄的手指（食/中/无名/小指）
-  const fingerYs = [0.024, 0.002, -0.02, -0.04];
-  const fingerRadii = [0.0105, 0.0105, 0.0098, 0.0088];
-  fingerYs.forEach((fy, idx) => {
-    const r = fingerRadii[idx];
-    // 指根节（向前包裹）
-    const seg1 = new THREE.Mesh(new THREE.CapsuleGeometry(r, 0.036, 4, 8), skinMat);
-    seg1.rotation.x = Math.PI / 2;
-    seg1.position.set(-0.016, fy, -0.002);
-    // 指尖节（绕过剑柄前侧）
-    const seg2 = new THREE.Mesh(new THREE.CapsuleGeometry(r * 0.92, 0.028, 4, 8), skinMat);
-    seg2.rotation.z = Math.PI / 2;
-    seg2.position.set(0.002, fy, -0.024);
-    hand.add(seg1, seg2);
+  const nailMat = new THREE.MeshStandardMaterial({
+    color: 0xf3dac3,
+    roughness: 0.38,
+    metalness: 0.05,
   });
 
-  // 大拇指斜扣护手下方剑柄
-  const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.0115, 0.048, 4, 8), skinMat);
-  thumb.position.set(0.018, 0.034, -0.015);
-  thumb.rotation.set(0.75, 0.25, 0.65);
-  hand.add(thumb);
+  // 1. 饱满连贯的掌背 + 手腕一体化曲面（平滑从指根过渡至手腕，彻底消除折痕！）
+  const palmCore = createSmoothOrganicTube(
+    [
+      [0.058, -0.102, 0.036], // 腕口深处
+      [0.044, -0.064, 0.022], // 腕关节平滑段
+      [0.036, -0.024, 0.012], // 掌根与掌心
+      [0.031, 0.018, 0.002],  // 掌背中部
+      [0.027, 0.044, -0.008], // 食指/中指掌骨嵴
+    ],
+    [0.030, 0.031, 0.034, 0.032, 0.022],
+    14,
+    20,
+    skinMat
+  );
+  palmCore.scale.set(0.92, 1.0, 0.88);
+  hand.add(palmCore);
+
+  // 2. 饱满大鱼际（拇指掌丘 -> 虎口贴紧剑柄右侧上方）
+  hand.add(
+    createSmoothOrganicTube(
+      [
+        [0.042, -0.058, 0.024],
+        [0.029, -0.016, 0.028],
+        [0.019, 0.026, 0.029],
+      ],
+      [0.024, 0.025, 0.019],
+      12,
+      14,
+      skinMat
+    )
+  );
+
+  // 3. 小鱼际外缘（饱满包裹小指侧掌缘，消除翻转看手背时的扁平感）
+  hand.add(
+    createSmoothOrganicTube(
+      [
+        [0.046, -0.064, 0.018],
+        [0.039, -0.038, 0.009],
+        [0.033, -0.018, 0.002],
+      ],
+      [0.022, 0.020, 0.015],
+      10,
+      12,
+      skinMat
+    )
+  );
+
+  // 4. 四根平滑样条弯曲环抱手指（严格按 r_grip(0.0195) + r_finger(0.009) ≈ 0.0285 严密包覆，零缝隙零穿模！）
+  const fingers = [
+    { y: 0.045, r0: 0.0102, r1: 0.0092, r2: 0.0078, kx: 0.028, kz: -0.012 }, // 食指（紧贴青铜束箍下缘）
+    { y: 0.021, r0: 0.0102, r1: 0.0092, r2: 0.0078, kx: 0.031, kz: -0.008 }, // 中指
+    { y: -0.003, r0: 0.0095, r1: 0.0085, r2: 0.0073, kx: 0.031, kz: -0.002 }, // 无名指
+    { y: -0.025, r0: 0.0085, r1: 0.0076, r2: 0.0066, kx: 0.029, kz: 0.005 }, // 小指
+  ];
+
+  fingers.forEach((f) => {
+    const pts = [
+      [f.kx, f.y, f.kz],                  // 掌指关节 MCP
+      [0.014, f.y + 0.003, -0.025],       // 近节前外侧
+      [-0.012, f.y + 0.003, -0.0255],     // 近指间关节 PIP
+      [-0.0275, f.y + 0.001, -0.006],     // 远指间关节 DIP（紧贴剑柄左侧缘，无微缝！）
+      [-0.021, f.y - 0.001, 0.0175],      // 指尖扣回剑柄内侧（不穿入剑柄！）
+    ];
+    hand.add(createSmoothOrganicTube(pts, [f.r0, f.r0 * 0.96, f.r1, f.r1 * 0.92, f.r2], 10, 18, skinMat));
+
+    // 指尖圆润微淡指甲
+    const tip = pts[pts.length - 1];
+    const nail = new THREE.Mesh(new THREE.SphereGeometry(f.r2 * 0.68, 8, 6), nailMat);
+    nail.scale.set(0.45, 0.72, 1.0);
+    nail.position.set(tip[0] - 0.003, tip[1], tip[2] + 0.002);
+    hand.add(nail);
+  });
+
+  // 5. 大拇指平滑对握（虎口饱满，指腹牢牢压扣在食指中节外侧形成紧握闭环！）
+  const thumbPts = [
+    [0.026, -0.006, 0.027],  // 大鱼际起点
+    [0.017, 0.028, 0.030],   // 拇指掌指关节（贴虎口）
+    [-0.006, 0.044, 0.0305], // 拇指指间关节（紧靠护手束箍）
+    [-0.026, 0.035, 0.018],  // 拇指指腹压合食指外缘
+    [-0.032, 0.025, 0.004],  // 拇指尖收扣于食指中节背侧
+  ];
+  hand.add(createSmoothOrganicTube(thumbPts, [0.0155, 0.0128, 0.0112, 0.0098, 0.0085], 10, 18, skinMat));
+
+  const tTip = thumbPts[thumbPts.length - 1];
+  const thumbNail = new THREE.Mesh(new THREE.SphereGeometry(0.0068, 8, 6), nailMat);
+  thumbNail.scale.set(0.55, 0.75, 1.05);
+  thumbNail.position.set(tTip[0] - 0.002, tTip[1] + 0.002, tTip[2] + 0.003);
+  hand.add(thumbNail);
 
   return hand;
 }
 
 /**
- * 第一人称持剑右手臂（带加长月白道袍宽袖 + 暗金云纹护腕 + 分指握剑手），挂于 fpSwordRig 上
+ * 第一人称持剑右手臂（无缝一体化手掌腕部 -> 紧贴棉衬暗青鎏金护腕 -> 褶皱袖口月白宽袖）
  */
 export function createFirstPersonSwordArm() {
   const armGroup = new THREE.Group();
 
   const robeTex = createRobeTexture();
   const robeMat = new THREE.MeshStandardMaterial({ map: robeTex, roughness: 0.82, metalness: 0.04 });
-  const cuffMat = new THREE.MeshStandardMaterial({ color: 0x20343c, roughness: 0.65, metalness: 0.15 });
-  const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xcfa44a, roughness: 0.35, metalness: 0.72 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2bc96, roughness: 0.72 });
+  const cuffMat = new THREE.MeshStandardMaterial({ color: 0x1e323b, roughness: 0.62, metalness: 0.16 });
+  const linerMat = new THREE.MeshStandardMaterial({ color: 0x16242b, roughness: 0.85 });
+  const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xd4a94e, roughness: 0.32, metalness: 0.76 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xe4bf9a, roughness: 0.62, metalness: 0.02 });
 
-  // 精细分指握剑右手（原点为剑柄握点）
+  // 精细五指握剑右手（已含顺滑手腕段）
   const hand = createGripHand(skinMat);
-  hand.position.set(0, -0.005, 0.005);
   armGroup.add(hand);
 
-  // 小臂（沿右下方自然延伸至画面外，杜绝断袖悬空穿帮）
+  // 精确对齐手腕轴线：从 (0.044, -0.064, 0.022) 顺延到护腕口 (0.060, -0.104, 0.038)
+  const wristStart = new THREE.Vector3(0.044, -0.064, 0.022);
+  const cuffStart = new THREE.Vector3(0.060, -0.104, 0.038);
+  const armDir = cuffStart.clone().sub(wristStart).normalize();
+
   const forearmGroup = new THREE.Group();
-  forearmGroup.position.set(0.012, -0.055, 0.022);
-  forearmGroup.rotation.set(0.86, 0.14, -0.18);
+  forearmGroup.position.copy(cuffStart);
+  forearmGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), armDir);
   armGroup.add(forearmGroup);
 
-  // 暗青紧口护腕
-  const bracer = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.054, 0.16, 14), cuffMat);
-  bracer.position.y = -0.08;
+  // 护腕内口柔软深青内衬环（紧贴手腕皮肤，彻底消除硬套筒空腔！）
+  const innerLiner = new THREE.Mesh(new THREE.TorusGeometry(0.030, 0.008, 10, 20), linerMat);
+  innerLiner.rotation.x = Math.PI / 2;
+  innerLiner.position.y = 0.002;
+  forearmGroup.add(innerLiner);
+
+  // 紧贴手腕的暗青护腕
+  const bracer = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.050, 0.165, 18), cuffMat);
+  bracer.position.y = -0.082;
   forearmGroup.add(bracer);
 
-  // 护腕鎏金边环
-  const trim1 = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0055, 8, 16), goldTrimMat);
+  // 护腕鎏金边环（严密贴合护腕外径）
+  const trim1 = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0045, 8, 20), goldTrimMat);
   trim1.rotation.x = Math.PI / 2;
-  trim1.position.y = -0.01;
-  const trim2 = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.0055, 8, 16), goldTrimMat);
+  trim1.position.y = -0.004;
+  const trim2 = new THREE.Mesh(new THREE.TorusGeometry(0.051, 0.0048, 8, 20), goldTrimMat);
   trim2.rotation.x = Math.PI / 2;
-  trim2.position.y = -0.155;
+  trim2.position.y = -0.162;
   forearmGroup.add(trim1, trim2);
 
-  // 加长宽松月白道袍袖管（总长 0.72m 深入屏幕右下角画外，大动作绝不穿帮）
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.135, 0.72, 16), robeMat);
-  sleeve.position.y = -0.51;
+  // 月白宽袖口立体布料褶皱卷边（赋予真实布料垂坠厚度感！）
+  const sleeveFold = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.014, 10, 20), robeMat);
+  sleeveFold.rotation.x = Math.PI / 2;
+  sleeveFold.scale.set(1.06, 0.94, 1.25);
+  sleeveFold.position.y = -0.168;
+  forearmGroup.add(sleeveFold);
+
+  // 加长月白道袍宽袖（柔顺扩展至画外，大动作绝不穿帮）
+  const sleevePts = [
+    new THREE.Vector2(0.056, 0.0),
+    new THREE.Vector2(0.078, -0.06),
+    new THREE.Vector2(0.095, -0.24),
+    new THREE.Vector2(0.118, -0.48),
+    new THREE.Vector2(0.145, -0.76),
+  ];
+  const sleeve = new THREE.Mesh(new THREE.LatheGeometry(sleevePts, 18), robeMat);
+  sleeve.position.y = -0.16;
   forearmGroup.add(sleeve);
 
   return armGroup;
@@ -680,9 +838,7 @@ export function createDetailedTaijiMaster() {
     wrist.position.y = -0.265;
     elbow.add(wrist);
 
-    if (isRight) {
-      wrist.add(createGripHand(skinMat));
-    } else {
+    if (!isRight) {
       wrist.add(createSwordFingerHand(skinMat));
     }
 
@@ -692,11 +848,21 @@ export function createDetailedTaijiMaster() {
   const leftArm = createArm(false);
   const rightArm = createArm(true);
 
-  // 七星太极剑正握挂在右手腕（严格按右手坐标系：剑尖顺手腕指向前方偏上，红穗自然下垂）
+  // 第三人称手剑同轴挂载组：确保右手五指、虎口与七星太极剑柄 100% 严密咬合无错位
+  const swordHolder = new THREE.Group();
+  swordHolder.position.set(-0.02, -0.05, -0.025);
+  swordHolder.rotation.set(-Math.PI * 0.72, 0, 0);
+  rightArm.wrist.add(swordHolder);
+
+  // 腕关节圆润过渡球，无缝衔接护腕口与掌根
+  const tpWristBridge = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), skinMat);
+  tpWristBridge.position.set(0, -0.015, 0);
+  rightArm.wrist.add(tpWristBridge);
+
+  const tpGripHand = createGripHand(skinMat);
+  tpGripHand.scale.setScalar(1.06);
   const sword = createTaijiSword(1.06);
-  sword.root.position.set(0, -0.045, -0.025);
-  sword.root.rotation.set(-Math.PI * 0.72, 0, 0);
-  rightArm.wrist.add(sword.root);
+  swordHolder.add(tpGripHand, sword.root);
 
   // ===== 5. 双腿双关节（髋 -> 宽裤大腿 -> 膝 -> 绑腿小腿 -> 千层底云头布鞋） =====
   function createLeg(isRight) {
@@ -971,6 +1137,45 @@ export function updateTaijiMasterAnimation(avatar, {
       rElbX = 0.35 - rise * 0.2;
       rWristX = -0.25 + rise * 0.65;
       lShX = 0.65 + rise * 1.2; lShZ = -0.45 - s * 0.45; lElbX = 0.65;
+    } else if (id === 'combo3b') {
+      // 凤凰点头·三连星刺：迅疾三连弓步突刺
+      const pulse = Math.abs(Math.sin(t * Math.PI * 3));
+      if (!isMoving) {
+        hipsY -= 0.12;
+        lHipX = 0.55; lKneeX = -0.85; rHipX = -0.4; rKneeX = -0.2;
+      }
+      spinePitch = -0.18;
+      rShX = 0.85 + pulse * 0.85;
+      rElbX = 0.65 - pulse * 0.58;
+      lShX = 0.3 - pulse * 0.45; lShZ = -0.65; lElbX = 0.45;
+    } else if (id === 'taijiRing') {
+      // 太极回风·八卦斩：周身 360° 旋身横扫
+      hipsY -= s * 0.18;
+      spineYaw = t * Math.PI * 2;
+      rShX = 1.25; rShY = 0.4; rShZ = 0.95; rElbX = 0.2;
+      lShX = 1.15; lShZ = -0.95; lElbX = 0.35;
+    } else if (id === 'dashSlash') {
+      // 瞬步拔剑·一闪：低身疾驰居合大横斩
+      const sweep = -1 + t * 2;
+      hipsY -= s * 0.26;
+      spinePitch = -0.32 * s;
+      rShX = 1.15; rShY = -sweep * 1.35; rShZ = 0.85; rElbX = 0.15;
+      lShX = 0.4; lShZ = -1.1; lElbX = 0.3;
+    } else if (id === 'wanjian') {
+      // 万剑归宗·两仪剑阵：前段凌空虚浮竖剑结阵，后段剑指前挥御剑齐诛！
+      if (t < 0.42) {
+        const u = t / 0.42;
+        hipsY += u * 0.22;
+        spinePitch = 0.1 * u;
+        rShX = 2.05 * u + 0.5; rShY = -0.2; rElbX = 0.4;
+        lShX = 1.85 * u + 0.4; lShY = 0.25; lElbX = 0.65;
+      } else {
+        const d = (t - 0.42) / 0.58;
+        hipsY += (1 - d) * 0.22;
+        spinePitch = -0.18 * Math.sin(d * Math.PI);
+        rShX = 1.55; rShY = 0; rElbX = 0.1;
+        lShX = 1.48; lShY = 0; lShZ = -0.15; lElbX = 0.12;
+      }
     } else if (id === 'flourish') {
       // 太极挽剑花：身姿挺拔，右臂斜前展，手腕灵巧挽转剑花
       rShX = 1.08;

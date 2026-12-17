@@ -201,11 +201,17 @@ function createRifleWeapon() {
   return { gun, muzzleNode, lensMat: null };
 }
 
-/** 构造 CS 1.6 经典战术匕首（M9 刺刀风格，供试剑教官持握） */
+/** 构造 CS 1.6 经典战术匕首（M9 刺刀风格，带蓄力警示红芒供弹刀预判） */
 function createTacticalKnife() {
   const knife = new THREE.Group();
   const handleMat = new THREE.MeshStandardMaterial({ color: 0x202322, roughness: 0.8 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xc8d2da, roughness: 0.22, metalness: 0.88 });
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0xc8d2da,
+    roughness: 0.22,
+    metalness: 0.88,
+    emissive: 0x000000,
+    emissiveIntensity: 0,
+  });
 
   const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.017, 0.13, 8), handleMat);
   const guard = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.016, 0.024), handleMat);
@@ -219,7 +225,7 @@ function createTacticalKnife() {
   muzzleNode.position.set(0, 0.32, 0);
   knife.add(muzzleNode);
 
-  return { gun: knife, muzzleNode, lensMat: null };
+  return { gun: knife, muzzleNode, lensMat: null, knifeMat: steelMat };
 }
 
 /**
@@ -524,32 +530,76 @@ export function createCsEnemyCharacter(variant = 'ct_rifle') {
     weaponMount,
     muzzleNode: weaponObj.muzzleNode,
     lensMat: weaponObj.lensMat,
+    knifeMat: weaponObj.knifeMat || null,
     variant,
   };
 }
 
 /**
- * 实时驱动 CS 1.6 战术敌人动画（巡逻屈膝步法、据枪实时瞄准玩家、狙击屏息、受击后仰倒地）
- * 坐标系：敌人正面 +Z，故绕 X 轴负旋转 (-X) 为前抬臂/迈腿，膝关节正旋转 (+X) 为向后屈膝。
+ * 实时驱动 CS 1.6 战术敌人智能 AI 与全身动画：
+ * - ct_knife（持刀教官）：主动绕步逼近、侧闪剑气、红光蓄力劈砍（可被玩家弹刀破防！）
+ * - ct_rifle（特警步枪手）：经典 CS ADAD 变速急停、小跳躲剑气、急停三连消音点射
+ * - t_sniper（AWP 狙击手）：掩体蹲伏躲剑气、闪身站起 Peek 瞄准、开火后下蹲换位
  */
 export function updateCsEnemyAnimation(enemy, {
   dt,
   rawTime,
   playerPos,
   isChargingSniper,
+  highIntensity = false,
+  incomingWaves = [],
+  onRifleShoot = null,
+  onKnifeStrike = null,
 }) {
   const m = enemy.model;
-  const k = Math.min(1, dt * 10);
+  const k = Math.min(1, dt * 11);
   const lerp = THREE.MathUtils.lerp;
 
-  const prevX = enemy.prevX ?? enemy.root.position.x;
-  const moveSpeed = Math.abs(enemy.root.position.x - prevX) / Math.max(0.001, dt);
-  enemy.prevX = enemy.root.position.x;
+  // 懒初始化 AI 脑状态
+  if (!enemy.ai) {
+    enemy.ai = {
+      strafeDir: Math.random() < 0.5 ? -1 : 1,
+      strafeTimer: 0.7 + Math.random() * 1.1,
+      pauseTimer: 0,
+      jumpY: 0,
+      jumpVel: 0,
+      dodgeCooldown: 0,
+      crouchTarget: 0,
+      crouchNow: 0,
+      rifleCooldown: 2.2 + Math.random() * 2.4,
+      burstLeft: 0,
+      burstGap: 0,
+      knifeState: 'chase', // chase | windup | strike | recover | stagger
+      knifeTimer: 0,
+      hitFlashed: 0,
+      kbX: 0,
+      kbZ: 0,
+      homeX: enemy.baseX,
+      homeY: enemy.baseY,
+      homeZ: enemy.baseZ,
+    };
+  }
+  const ai = enemy.ai;
 
+  // 重置光效
+  if (m.knifeMat) {
+    m.knifeMat.emissive.setHex(0x000000);
+    m.knifeMat.emissiveIntensity = 0;
+  }
+
+  // ===== 倒地与击飞物理 =====
   if (!enemy.alive) {
-    // 逼真受击后仰倒地
-    enemy.fallAngle = Math.min(Math.PI * 0.48, enemy.fallAngle + dt * 7.2);
+    enemy.fallAngle = Math.min(Math.PI * 0.48, enemy.fallAngle + dt * 7.5);
     m.pivot.rotation.x = -enemy.fallAngle;
+    // 击飞滑行衰减
+    if (Math.hypot(ai.kbX, ai.kbZ) > 0.1) {
+      enemy.root.position.x = Math.max(-17.4, Math.min(17.4, enemy.root.position.x + ai.kbX * dt));
+      enemy.root.position.z = Math.max(-40.2, Math.min(40.2, enemy.root.position.z + ai.kbZ * dt));
+      ai.kbX *= Math.max(0, 1 - dt * 5.2);
+      ai.kbZ *= Math.max(0, 1 - dt * 5.2);
+    }
+    ai.jumpY = Math.max(0, ai.jumpY - dt * 5.0);
+    enemy.root.position.y = enemy.baseY + ai.jumpY;
     m.hips.position.y = lerp(m.hips.position.y, 0.92, k);
     m.rightArm.shoulder.rotation.x = lerp(m.rightArm.shoulder.rotation.x, -2.15, k);
     m.leftArm.shoulder.rotation.x = lerp(m.leftArm.shoulder.rotation.x, -1.95, k);
@@ -558,70 +608,286 @@ export function updateCsEnemyAnimation(enemy, {
     return;
   }
 
-  // 复原起身
+  // 刚复活时归位附近并清理异常状态
   if (enemy.fallAngle > 0) {
-    enemy.fallAngle = Math.max(0, enemy.fallAngle - dt * 5.2);
+    enemy.fallAngle = Math.max(0, enemy.fallAngle - dt * 5.5);
     m.pivot.rotation.x = -enemy.fallAngle;
+    if (enemy.fallAngle === 0) {
+      ai.knifeState = 'chase';
+      ai.kbX = 0;
+      ai.kbZ = 0;
+    }
   }
 
+  const prevX = enemy.root.position.x;
+  const prevZ = enemy.root.position.z;
+
+  // 玩家相对向量
+  const toPlayerX = playerPos.x - enemy.root.position.x;
+  const toPlayerZ = playerPos.z - enemy.root.position.z;
+  const distToPlayer = Math.hypot(toPlayerX, toPlayerZ);
+  const dirToPlayerX = distToPlayer > 0.01 ? toPlayerX / distToPlayer : 0;
+  const dirToPlayerZ = distToPlayer > 0.01 ? toPlayerZ / distToPlayer : 1;
+  // 侧向单位向量（用于绕步/侧闪）
+  const sideX = -dirToPlayerZ;
+  const sideZ = dirToPlayerX;
+
+  // 感知飞向自己的剑气波 -> 触发 CS 小跳或侧向急闪！
+  ai.dodgeCooldown = Math.max(0, ai.dodgeCooldown - dt);
+  let incomingThreat = false;
+  if (ai.dodgeCooldown <= 0 && incomingWaves.length > 0) {
+    for (const w of incomingWaves) {
+      const wx = enemy.root.position.x - w.pos.x;
+      const wz = enemy.root.position.z - w.pos.z;
+      const d = Math.hypot(wx, wz);
+      if (d < 8.5 && (wx * w.dir.x + wz * w.dir.z) > 0.55 * d) {
+        incomingThreat = true;
+        ai.dodgeCooldown = 1.65;
+        ai.strafeDir = Math.random() < 0.5 ? -1 : 1;
+        ai.strafeTimer = 0.65;
+        ai.pauseTimer = 0;
+        // 50% 概率 CS 经典急跳躲剑气！
+        if (ai.jumpY <= 0.01 && Math.random() < 0.52) {
+          ai.jumpVel = 5.6;
+        }
+        break;
+      }
+    }
+  }
+
+  // 垂直跳跃物理
+  if (ai.jumpY > 0 || ai.jumpVel > 0) {
+    ai.jumpVel -= 17.5 * dt;
+    ai.jumpY += ai.jumpVel * dt;
+    if (ai.jumpY <= 0) {
+      ai.jumpY = 0;
+      ai.jumpVel = 0;
+    }
+  }
+  enemy.root.position.y = enemy.baseY + ai.jumpY;
+
   // 平滑转向玩家方向（正面 +Z 始终锁定玩家）
-  const dx = playerPos.x - enemy.root.position.x;
-  const dz = playerPos.z - enemy.root.position.z;
-  const desiredYaw = Math.atan2(dx, dz);
+  const desiredYaw = Math.atan2(toPlayerX, toPlayerZ);
   let diff = desiredYaw - m.pivot.rotation.y;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
-  m.pivot.rotation.y += diff * Math.min(1, dt * 6.5);
+  m.pivot.rotation.y += diff * Math.min(1, dt * 7.5);
 
-  const breath = Math.sin(rawTime * 2.4 + enemy.phase) * 0.02;
+  const breath = Math.sin(rawTime * 2.6 + enemy.phase) * 0.022;
 
+  // =========================================================================
+  // 1. 近战持刀教官 AI（绕步压迫、侧闪剑气、红光蓄力劈砍、可弹刀破防硬直！）
+  // =========================================================================
   if (m.variant === 'ct_knife') {
-    // 近战试剑教官：侧身格斗持刀架势
-    m.hips.position.y = lerp(m.hips.position.y, 0.89 + breath, k);
-    m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, -0.32, k);
-    m.rightArm.shoulder.rotation.set(-0.98 + breath * 2.2, 0.16, 0.24);
-    m.rightArm.elbow.rotation.x = -0.82;
-    m.leftArm.shoulder.rotation.set(-0.88, -0.25, -0.32);
-    m.leftArm.elbow.rotation.x = -1.12;
-    m.leftLeg.hip.rotation.x = lerp(m.leftLeg.hip.rotation.x, -0.24, k);
-    m.leftLeg.knee.rotation.x = lerp(m.leftLeg.knee.rotation.x, 0.36, k);
-    m.rightLeg.hip.rotation.x = lerp(m.rightLeg.hip.rotation.x, 0.22, k);
-    m.rightLeg.knee.rotation.x = lerp(m.rightLeg.knee.rotation.x, 0.28, k);
-    return;
+    ai.strafeTimer -= dt;
+    if (ai.strafeTimer <= 0) {
+      ai.strafeDir = Math.random() < 0.5 ? -1 : 1;
+      ai.strafeTimer = 0.9 + Math.random() * 1.1;
+    }
+
+    if (ai.knifeState === 'stagger') {
+      // 被玩家完美弹刀震入大破防硬直！
+      ai.knifeTimer -= dt;
+      m.hips.position.y = lerp(m.hips.position.y, 0.86, k);
+      m.upperBody.rotation.x = lerp(m.upperBody.rotation.x, -0.32, k);
+      m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, Math.sin(rawTime * 16) * 0.25, k);
+      m.rightArm.shoulder.rotation.set(-0.35, 0.65, 0.85);
+      m.leftArm.shoulder.rotation.set(-0.35, -0.65, -0.85);
+      if (ai.knifeTimer <= 0) ai.knifeState = 'chase';
+    } else if (ai.knifeState === 'windup') {
+      // 举刀红光蓄力预警（0.48s 供玩家格挡弹刀或游身步闪避！）
+      ai.knifeTimer -= dt;
+      if (m.knifeMat) {
+        m.knifeMat.emissive.setHex(0xff3824);
+        m.knifeMat.emissiveIntensity = 1.6 + Math.sin(rawTime * 40) * 0.8;
+      }
+      m.hips.position.y = lerp(m.hips.position.y, 0.84, k);
+      m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, 0.55, k);
+      m.rightArm.shoulder.rotation.set(-2.35, -0.25, 0.45);
+      m.rightArm.elbow.rotation.x = -0.95;
+      m.leftArm.shoulder.rotation.set(-0.9, -0.35, -0.3);
+      if (ai.knifeTimer <= 0) {
+        ai.knifeState = 'strike';
+        ai.knifeTimer = 0.26;
+        // 向前滑步突刺并判定命中/弹刀
+        enemy.root.position.x += dirToPlayerX * 0.85;
+        enemy.root.position.z += dirToPlayerZ * 0.85;
+        if (onKnifeStrike) onKnifeStrike(enemy, distToPlayer);
+      }
+    } else if (ai.knifeState === 'strike') {
+      // 迅猛斜劈
+      ai.knifeTimer -= dt;
+      m.hips.position.y = lerp(m.hips.position.y, 0.82, k);
+      m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, -0.75, k);
+      m.rightArm.shoulder.rotation.set(-0.85, 0.72, -0.35);
+      m.rightArm.elbow.rotation.x = -0.25;
+      if (ai.knifeTimer <= 0) {
+        ai.knifeState = 'recover';
+        ai.knifeTimer = highIntensity ? 0.55 : 0.95;
+      }
+    } else if (ai.knifeState === 'recover') {
+      // 收招拉扯撤步
+      ai.knifeTimer -= dt;
+      enemy.root.position.x += (sideX * ai.strafeDir * 2.4 - dirToPlayerX * 1.4) * dt;
+      enemy.root.position.z += (sideZ * ai.strafeDir * 2.4 - dirToPlayerZ * 1.4) * dt;
+      m.hips.position.y = lerp(m.hips.position.y, 0.9 + breath, k);
+      m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, -0.3, k);
+      m.rightArm.shoulder.rotation.set(-1.0, 0.16, 0.24);
+      m.rightArm.elbow.rotation.x = -0.82;
+      if (ai.knifeTimer <= 0) ai.knifeState = 'chase';
+    } else {
+      // 主动绕步追击（限制在地面中场活动范围，不卡墙不上高台）
+      const chaseSpeed = highIntensity ? 4.2 : 3.2;
+      const distHome = Math.hypot(enemy.root.position.x - ai.homeX, enemy.root.position.z - ai.homeZ);
+      let vx = 0;
+      let vz = 0;
+      if (distToPlayer < 16 && playerPos.y < 1.8) {
+        // 环绕逼近玩家
+        const approach = distToPlayer > 2.9 ? 0.78 : -0.25;
+        vx = (dirToPlayerX * approach + sideX * ai.strafeDir * 0.65) * chaseSpeed;
+        vz = (dirToPlayerZ * approach + sideZ * ai.strafeDir * 0.65) * chaseSpeed;
+        if (distToPlayer < 3.1 && ai.jumpY <= 0.05) {
+          ai.knifeState = 'windup';
+          ai.knifeTimer = highIntensity ? 0.42 : 0.52;
+        }
+      } else if (distHome > 2.0) {
+        // 玩家跑远或上了高台时，在中场戒备游走巡逻
+        vx = ((ai.homeX - enemy.root.position.x) / distHome) * 2.2;
+        vz = ((ai.homeZ - enemy.root.position.z) / distHome) * 2.2;
+      } else {
+        vx = sideX * ai.strafeDir * 1.6;
+        vz = sideZ * ai.strafeDir * 1.6;
+      }
+      enemy.root.position.x = Math.max(-11.2, Math.min(11.2, enemy.root.position.x + vx * dt));
+      enemy.root.position.z = Math.max(-14.5, Math.min(16.0, enemy.root.position.z + vz * dt));
+
+      m.hips.position.y = lerp(m.hips.position.y, 0.89 + breath, k);
+      m.upperBody.rotation.x = lerp(m.upperBody.rotation.x, 0.08, k);
+      m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, -0.32, k);
+      m.rightArm.shoulder.rotation.set(-0.98 + breath * 2.2, 0.16, 0.24);
+      m.rightArm.elbow.rotation.x = -0.82;
+      m.leftArm.shoulder.rotation.set(-0.88, -0.25, -0.32);
+      m.leftArm.elbow.rotation.x = -1.12;
+    }
+  } else if (m.variant === 'ct_rifle') {
+    // =========================================================================
+    // 2. CT 反恐特警步枪手：经典 CS 1.6 ADAD 变速急停 + 小跳躲剑气 + 消音三连点射
+    // =========================================================================
+    const maxOffset = enemy.moveRange > 0 ? enemy.moveRange : 3.2;
+    if (ai.pauseTimer > 0) {
+      ai.pauseTimer -= dt;
+    } else {
+      ai.strafeTimer -= dt;
+      const spd = (incomingThreat ? 5.2 : 3.5) * (highIntensity ? 1.2 : 1.0);
+      enemy.root.position.x += ai.strafeDir * spd * dt;
+      if (enemy.root.position.x > ai.homeX + maxOffset) {
+        enemy.root.position.x = ai.homeX + maxOffset;
+        ai.strafeDir = -1;
+      } else if (enemy.root.position.x < ai.homeX - maxOffset) {
+        enemy.root.position.x = ai.homeX - maxOffset;
+        ai.strafeDir = 1;
+      }
+      if (ai.strafeTimer <= 0) {
+        // 急停顿挫（经典 CS 急停瞄准点射！）
+        ai.pauseTimer = 0.42 + Math.random() * 0.35;
+        ai.strafeDir = Math.random() < 0.65 ? -ai.strafeDir : ai.strafeDir;
+        ai.strafeTimer = 0.65 + Math.random() * 1.05;
+        // 偶发蹲射
+        ai.crouchTarget = Math.random() < 0.38 ? 0.75 : 0;
+      }
+    }
+    if (ai.pauseTimer <= 0) ai.crouchTarget = 0;
+
+    // 消音 M4A1 三连点射逻辑
+    ai.rifleCooldown -= dt;
+    if (ai.burstLeft > 0) {
+      ai.burstGap -= dt;
+      if (ai.burstGap <= 0) {
+        ai.burstLeft -= 1;
+        ai.burstGap = 0.14;
+        if (onRifleShoot && distToPlayer < 36) onRifleShoot(enemy);
+      }
+    } else if (ai.rifleCooldown <= 0 && ai.pauseTimer > 0.05 && distToPlayer < 34) {
+      ai.burstLeft = highIntensity ? 3 : 2;
+      ai.burstGap = 0;
+      ai.rifleCooldown = highIntensity ? 2.1 + Math.random() * 1.4 : 4.2 + Math.random() * 2.5;
+    }
+  } else if (m.variant === 't_sniper') {
+    // =========================================================================
+    // 3. T 沙漠 AWP 狙击手：地道 CS 1.6 闪身瞬狙（掩体下蹲隐蔽 -> Peek 站起开火 -> 蹲下换位）
+    // =========================================================================
+    const maxOffset = enemy.moveRange > 0 ? enemy.moveRange : 2.1;
+    if (isChargingSniper) {
+      // 闪身站起屏息锁定！
+      ai.crouchTarget = 0.08;
+    } else {
+      ai.strafeTimer -= dt;
+      if (ai.strafeTimer <= 0) {
+        ai.strafeDir = Math.random() < 0.5 ? -1 : 1;
+        ai.strafeTimer = 0.9 + Math.random() * 1.3;
+        // 平时 60% 时间蹲伏躲剑气，或横移晃身找角度
+        ai.crouchTarget = Math.random() < 0.58 ? 0.85 : 0;
+      }
+      if (ai.crouchTarget < 0.3) {
+        const spd = (incomingThreat ? 4.8 : 2.7) * (highIntensity ? 1.2 : 1.0);
+        enemy.root.position.x += ai.strafeDir * spd * dt;
+        if (enemy.root.position.x > ai.homeX + maxOffset) {
+          enemy.root.position.x = ai.homeX + maxOffset;
+          ai.strafeDir = -1;
+        } else if (enemy.root.position.x < ai.homeX - maxOffset) {
+          enemy.root.position.x = ai.homeX - maxOffset;
+          ai.strafeDir = 1;
+        }
+      }
+    }
   }
 
-  // 持枪敌人（AWP 狙击手 / CT 步枪手）
-  const crouchAim = isChargingSniper ? 0.15 : 0;
-  m.hips.position.y = lerp(m.hips.position.y, 0.92 - crouchAim + breath, k);
-  m.upperBody.rotation.x = lerp(m.upperBody.rotation.x, 0.08 + crouchAim * 0.55, k);
-  m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, -0.22, k);
+  // ===== 持枪敌人（AWP / CT步枪）上半身据枪姿势 =====
+  ai.crouchNow = lerp(ai.crouchNow, ai.crouchTarget, Math.min(1, dt * 8));
+  if (m.variant !== 'ct_knife') {
+    const crouchDrop = ai.crouchNow * 0.34 + (isChargingSniper ? 0.08 : 0);
+    m.hips.position.y = lerp(m.hips.position.y, 0.92 - crouchDrop + breath, k);
+    m.upperBody.rotation.x = lerp(m.upperBody.rotation.x, 0.08 + ai.crouchNow * 0.16, k);
+    m.upperBody.rotation.y = lerp(m.upperBody.rotation.y, -0.22, k);
 
-  // 双手据枪（右手扣扳机、左手稳托护木）
-  m.rightArm.shoulder.rotation.set(-1.12, 0.16, 0.14);
-  m.rightArm.elbow.rotation.x = -0.78;
-  m.leftArm.shoulder.rotation.set(-1.08, -0.56, -0.28);
-  m.leftArm.elbow.rotation.x = -0.76;
+    m.rightArm.shoulder.rotation.set(-1.12, 0.16, 0.14);
+    m.rightArm.elbow.rotation.x = -0.78;
+    m.leftArm.shoulder.rotation.set(-1.08, -0.56, -0.28);
+    m.leftArm.elbow.rotation.x = -0.76;
 
-  // 狙击镜片红光闪烁警示
-  if (m.lensMat) {
-    m.lensMat.emissiveIntensity = isChargingSniper
-      ? 2.4 + Math.sin(rawTime * 32) * 1.2
-      : 0.85;
+    if (m.lensMat) {
+      m.lensMat.emissiveIntensity = isChargingSniper
+        ? 2.8 + Math.sin(rawTime * 36) * 1.4
+        : 0.85;
+    }
   }
 
-  // 步法：移动时屈膝迈步，静止时稳健战术据枪步
-  if (moveSpeed > 0.35) {
-    enemy.walkCycle = (enemy.walkCycle || 0) + dt * moveSpeed * 2.2;
+  // ===== 统一双腿动态步法（根据真实位移速度屈膝迈步 / 跳跃收腿 / 蹲伏马步） =====
+  const moveSpeed = Math.hypot(enemy.root.position.x - prevX, enemy.root.position.z - prevZ) / Math.max(0.001, dt);
+  if (ai.jumpY > 0.08) {
+    // 空中经典 CS 收腿跳
+    m.leftLeg.hip.rotation.x = lerp(m.leftLeg.hip.rotation.x, -0.85, k);
+    m.leftLeg.knee.rotation.x = lerp(m.leftLeg.knee.rotation.x, 1.35, k);
+    m.rightLeg.hip.rotation.x = lerp(m.rightLeg.hip.rotation.x, -0.55, k);
+    m.rightLeg.knee.rotation.x = lerp(m.rightLeg.knee.rotation.x, 1.05, k);
+  } else if (ai.crouchNow > 0.35) {
+    // 战术下蹲（蹲掩体躲剑气！）
+    m.leftLeg.hip.rotation.x = lerp(m.leftLeg.hip.rotation.x, -0.82 * ai.crouchNow, k);
+    m.leftLeg.knee.rotation.x = lerp(m.leftLeg.knee.rotation.x, 1.48 * ai.crouchNow, k);
+    m.rightLeg.hip.rotation.x = lerp(m.rightLeg.hip.rotation.x, -0.68 * ai.crouchNow, k);
+    m.rightLeg.knee.rotation.x = lerp(m.rightLeg.knee.rotation.x, 1.32 * ai.crouchNow, k);
+  } else if (moveSpeed > 0.35) {
+    enemy.walkCycle = (enemy.walkCycle || 0) + dt * moveSpeed * 2.3;
     const s = Math.sin(enemy.walkCycle);
     const c = Math.cos(enemy.walkCycle);
-    m.leftLeg.hip.rotation.x = lerp(m.leftLeg.hip.rotation.x, s * 0.52, k);
-    m.leftLeg.knee.rotation.x = lerp(m.leftLeg.knee.rotation.x, Math.max(0.1, -c * 0.65 + 0.25), k);
-    m.rightLeg.hip.rotation.x = lerp(m.rightLeg.hip.rotation.x, -s * 0.52, k);
-    m.rightLeg.knee.rotation.x = lerp(m.rightLeg.knee.rotation.x, Math.max(0.1, c * 0.65 + 0.25), k);
+    m.leftLeg.hip.rotation.x = lerp(m.leftLeg.hip.rotation.x, s * 0.56, k);
+    m.leftLeg.knee.rotation.x = lerp(m.leftLeg.knee.rotation.x, Math.max(0.1, -c * 0.68 + 0.25), k);
+    m.rightLeg.hip.rotation.x = lerp(m.rightLeg.hip.rotation.x, -s * 0.56, k);
+    m.rightLeg.knee.rotation.x = lerp(m.rightLeg.knee.rotation.x, Math.max(0.1, c * 0.68 + 0.25), k);
   } else {
-    m.leftLeg.hip.rotation.x = lerp(m.leftLeg.hip.rotation.x, -0.18 - crouchAim * 1.3, k);
-    m.leftLeg.knee.rotation.x = lerp(m.leftLeg.knee.rotation.x, 0.25 + crouchAim * 2.6, k);
-    m.rightLeg.hip.rotation.x = lerp(m.rightLeg.hip.rotation.x, 0.16 - crouchAim * 1.1, k);
-    m.rightLeg.knee.rotation.x = lerp(m.rightLeg.knee.rotation.x, 0.22 + crouchAim * 2.4, k);
+    m.leftLeg.hip.rotation.x = lerp(m.leftLeg.hip.rotation.x, -0.2, k);
+    m.leftLeg.knee.rotation.x = lerp(m.leftLeg.knee.rotation.x, 0.28, k);
+    m.rightLeg.hip.rotation.x = lerp(m.rightLeg.hip.rotation.x, 0.18, k);
+    m.rightLeg.knee.rotation.x = lerp(m.rightLeg.knee.rotation.x, 0.24, k);
   }
 }

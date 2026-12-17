@@ -183,6 +183,84 @@ export class SoundEngine {
     src.stop(t + 0.75);
   }
 
+  /** CS 1.6 经典 M4A1 消音点射音 */
+  playRifleShot() {
+    this.ensureContext();
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1650, t);
+    bp.frequency.exponentialRampToValueAtTime(520, t + 0.09);
+    bp.Q.value = 1.8;
+
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.22, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    src.connect(bp).connect(g).connect(this.ctx.destination);
+    src.start(t);
+    src.stop(t + 0.12);
+  }
+
+  /** 游身步瞬闪轻功破风声 */
+  playDashWhoosh() {
+    this.ensureContext();
+    const t = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(900, t);
+    hp.frequency.exponentialRampToValueAtTime(2800, t + 0.12);
+    hp.frequency.exponentialRampToValueAtTime(420, t + 0.28);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.22, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+    src.connect(hp).connect(g).connect(this.ctx.destination);
+    src.start(t);
+    src.stop(t + 0.3);
+  }
+
+  /** 万剑归宗 · 剑阵齐鸣和弦音效 */
+  playUltimateCast() {
+    this.ensureContext();
+    const t = this.ctx.currentTime;
+    // 五声宫商角徵羽剑鸣共振
+    [587.33, 880, 1174.66, 1318.5, 1760].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq * 0.92, t + i * 0.045);
+      osc.frequency.exponentialRampToValueAtTime(freq, t + i * 0.045 + 0.18);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, t + i * 0.045);
+      g.gain.linearRampToValueAtTime(0.095 / (1 + i * 0.2), t + i * 0.045 + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + i * 0.045 + 0.85);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(t + i * 0.045);
+      osc.stop(t + i * 0.045 + 0.9);
+    });
+  }
+
+  /** 敌人近战匕首挥斩 / 剑刃交锋弹刀 */
+  playBladeClash() {
+    this.ensureContext();
+    const t = this.ctx.currentTime;
+    [1680, 2420, 3290].forEach((freq, i) => {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.86, t + 0.36);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.12 / (i + 1), t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.4);
+    });
+  }
+
   /** 击中/击碎木靶音效 */
   playTargetHit(headshot = false) {
     this.ensureContext();

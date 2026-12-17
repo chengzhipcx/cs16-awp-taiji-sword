@@ -9,6 +9,9 @@ import {
   SwordTrail,
   createParryShieldMesh,
   createSwordWaveMesh,
+  createSpiritSwordMesh,
+  createBaguaShockwaveMesh,
+  createSlashCrossMesh,
 } from './taiji.js';
 import {
   createDetailedTaijiMaster,
@@ -32,12 +35,18 @@ const hpValEl = document.getElementById('hp-val');
 const qiValEl = document.getElementById('qi-val');
 const scoreValEl = document.getElementById('score-val');
 const camModeEl = document.getElementById('cam-mode');
+const alivePillEl = document.getElementById('alive-pill');
+const aliveValEl = document.getElementById('alive-val');
 const modeStatusEl = document.getElementById('mode-status');
 const sniperPillEl = document.getElementById('sniper-pill');
 const bgmPillEl = document.getElementById('bgm-pill');
 const crosshairEl = document.getElementById('crosshair');
 const parryRingEl = document.getElementById('parry-ring');
 const parryFlashEl = document.getElementById('parry-flash');
+const comboHudEl = document.getElementById('combo-hud');
+const comboCountEl = document.getElementById('combo-count');
+const comboRankEl = document.getElementById('combo-rank');
+const comboTipEl = document.getElementById('combo-tip');
 const slotEls = Array.from(document.querySelectorAll('#skill-bar .slot'));
 
 // ===== Three.js 基础 =====
@@ -61,6 +70,7 @@ const sound = new SoundEngine();
 const fpSwordRig = new THREE.Group();
 const fpSword = createTaijiSword(0.86);
 const fpArm = createFirstPersonSwordArm();
+fpArm.scale.setScalar(0.86);
 fpSwordRig.add(fpSword.root, fpArm);
 camera.add(fpSwordRig);
 
@@ -101,20 +111,28 @@ const state = {
   autoRoutine: false,
   routineIdx: 0,
   routineGap: 0,
-  sniperMode: false,
+  sniperMode: false, // false: 智能演武切磋 AI, true: 高压火力全开
   timeScale: 1.0,
   slowMoTimer: 0,
   comboIndex: 0,
   comboResetTimer: 0,
-  activeMove: null, // { def, elapsed, waveSpawned, meleeHitSet }
+  hitCombo: 0,
+  hitComboTimer: 0,
+  dashTimer: 0,
+  dashSlashWindow: 0,
+  dashCooldown: 0,
+  dashDir: new THREE.Vector3(),
+  activeMove: null, // { def, elapsed, waveSpawned, meleeHitSet, burstFired }
   bannerTimer: 0,
   screenShake: 0,
 };
 
 const keys = Object.create(null);
 
-// ===== 投射物 / AWP 狙击弹 / 粒子系统 =====
+// ===== 投射物 / AWP 狙击弹 / 灵剑阵 / 特效粒子系统 =====
 const swordWaves = [];
+const spiritSwords = []; // 万剑归宗自动追踪灵剑
+const shockwaves = []; // 太极八卦震荡光阵 & 十字剑痕
 const bullets = [];
 const particles = [];
 
@@ -171,8 +189,14 @@ function triggerParryFlash() {
 }
 
 function spawnParticles(pos, colorHex, count = 14, speed = 6.5) {
-  const mat = new THREE.MeshBasicMaterial({ color: colorHex });
-  const geo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const geo = new THREE.SphereGeometry(0.042, 6, 6);
   for (let i = 0; i < count; i++) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.copy(pos);
@@ -184,6 +208,109 @@ function spawnParticles(pos, colorHex, count = 14, speed = 6.5) {
     scene.add(mesh);
     particles.push({ mesh, vel, life: 0.45 + Math.random() * 0.35, maxLife: 0.8 });
   }
+}
+
+function registerComboHit(bonusTip = '') {
+  state.hitCombo += 1;
+  state.hitComboTimer = 4.2;
+  comboCountEl.textContent = `${state.hitCombo} HIT`;
+  let rank = '行云流水';
+  if (state.hitCombo >= 12) rank = '太极剑神';
+  else if (state.hitCombo >= 8) rank = '一代宗师';
+  else if (state.hitCombo >= 4) rank = '游龙惊鸿';
+  comboRankEl.textContent = rank;
+  comboTipEl.textContent = bonusTip || (state.comboIndex >= 2 ? '按 [右键] 派生八卦斩 · [E] 万剑归宗' : '');
+  comboHudEl.classList.add('show', 'pop');
+  setTimeout(() => comboHudEl.classList.remove('pop'), 110);
+}
+
+function spawnSlashCross(pos, color = 0xfff0a6) {
+  const mesh = createSlashCrossMesh(color);
+  mesh.position.copy(pos);
+  mesh.lookAt(camera.position);
+  scene.add(mesh);
+  shockwaves.push({ mesh, life: 0.28, maxLife: 0.28, grow: 2.6, spin: 0, isCross: true });
+}
+
+function spawnBaguaWave(pos, color = 0xffe07d, radius = 2.6, flat = true, duration = 0.65) {
+  const mesh = createBaguaShockwaveMesh(color, radius);
+  mesh.position.copy(pos);
+  if (flat) {
+    mesh.rotation.x = -Math.PI / 2;
+  } else {
+    mesh.rotation.y = player.yaw;
+  }
+  scene.add(mesh);
+  shockwaves.push({ mesh, life: duration, maxLife: duration, grow: flat ? 2.4 : 0.7, spin: 6.5, isCross: false });
+}
+
+/** 万剑归宗 · 两仪剑阵：凌空展开旋转八卦阵并凝聚 8 柄自动追踪青金飞剑 */
+function castWanjianUltimate() {
+  const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  const center = new THREE.Vector3(player.pos.x, player.pos.y + 2.35, player.pos.z).addScaledVector(fwd, 1.8);
+
+  // 空中旋转巨型两仪八卦剑阵
+  spawnBaguaWave(center, 0xffe27a, 2.2, false, 1.15);
+  spawnBaguaWave(new THREE.Vector3(player.pos.x, player.pos.y + 0.08, player.pos.z), 0x8ef5ff, 3.2, true, 0.9);
+  sound.playUltimateCast();
+  state.screenShake = 0.75;
+
+  const aliveTargets = map.targets.filter((t) => t.alive);
+  const swordCount = 8;
+  for (let i = 0; i < swordCount; i++) {
+    const ang = (i / swordCount) * Math.PI * 2;
+    const offset = right.clone().multiplyScalar(Math.cos(ang) * 1.95).add(new THREE.Vector3(0, Math.sin(ang) * 1.25 + 0.25, 0));
+    const spawnPos = center.clone().add(offset);
+    const mesh = createSpiritSwordMesh(i % 2 === 0 ? 0x8ef7ff : 0xffe27a);
+    mesh.position.copy(spawnPos);
+    const target = aliveTargets.length > 0 ? aliveTargets[i % aliveTargets.length] : null;
+    const initDir = target
+      ? target.getWorldCenter().sub(spawnPos).normalize()
+      : fwd.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, -0.06, (Math.random() - 0.5) * 0.25)).normalize();
+    mesh.lookAt(spawnPos.clone().add(initDir));
+    scene.add(mesh);
+
+    spiritSwords.push({
+      mesh,
+      pos: spawnPos,
+      dir: initDir,
+      target,
+      delay: 0.22 + i * 0.055, // 蓄势悬停后依次齐射，极其华丽！
+      speed: 58,
+      life: 2.6,
+    });
+  }
+}
+
+/** C 键：太极游身步（高速瞬影滑步 + 残影 + 闪避无敌 + 派生瞬步一闪窗口！） */
+function triggerTaijiDash() {
+  if (state.dashCooldown > 0) return;
+  if (player.qi < 8) {
+    showMoveBanner('内力不足', '略作调息，气归丹田');
+    return;
+  }
+  player.qi = Math.max(0, player.qi - 8);
+  state.dashCooldown = 0.72;
+  state.dashTimer = 0.22;
+  state.dashSlashWindow = 1.25;
+
+  const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
+  const dir = new THREE.Vector3();
+  if (keys['KeyW']) dir.add(fwd);
+  if (keys['KeyS']) dir.sub(fwd);
+  if (keys['KeyD']) dir.add(right);
+  if (keys['KeyA']) dir.sub(right);
+  if (dir.lengthSq() < 0.01) dir.copy(fwd);
+  dir.normalize();
+  state.dashDir.copy(dir);
+
+  sound.playDashWhoosh();
+  highlightSlot('C');
+  showMoveBanner('太极游身步', '踏雪无痕瞬影闪避（接左键派生「瞬步拔剑 · 一闪」！）');
+  spawnParticles(new THREE.Vector3(player.pos.x, player.pos.y + 0.9, player.pos.z), 0x8ef5ff, 14, 4.5);
+  spawnBaguaWave(new THREE.Vector3(player.pos.x, player.pos.y + 0.06, player.pos.z), 0x7affdf, 1.5, true, 0.42);
 }
 
 // ===== 太极剑招式触发 =====
@@ -200,14 +327,26 @@ function triggerMove(moveKey, slotKey = null) {
     def,
     elapsed: 0,
     waveSpawned: false,
+    burstFired: 0,
+    aoeTriggered: false,
     meleeHitSet: new Set(),
   };
+
+  // 出招顺势小幅前踏身法（增加实战黏人与打击感）
+  if (player.grounded && (moveKey.startsWith('combo') || moveKey === 'dashSlash')) {
+    const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    const lunge = moveKey === 'dashSlash' ? 11.5 : moveKey === 'combo4' ? 6.5 : 3.2;
+    player.vel.x += fwd.x * lunge;
+    player.vel.z += fwd.z * lunge;
+  }
 
   swordTrail.setColor(def.trailColor);
   showMoveBanner(def.name, def.verse);
   if (slotKey) highlightSlot(slotKey);
 
-  if (def.sound === 'cloud') {
+  if (def.sound === 'ultimate') {
+    castWanjianUltimate();
+  } else if (def.sound === 'cloud') {
     sound.playTaijiCloud();
   } else {
     sound.playSwordWhoosh(def.sound);
@@ -215,11 +354,30 @@ function triggerMove(moveKey, slotKey = null) {
 }
 
 function triggerLightCombo() {
-  const order = ['combo1', 'combo2', 'combo3', 'combo4'];
+  // 游身步瞬闪后接左键 -> 立刻派生炫酷「瞬步拔剑 · 一闪」！
+  if (state.dashSlashWindow > 0) {
+    state.dashSlashWindow = 0;
+    state.comboIndex = 2;
+    state.comboResetTimer = 1.6;
+    triggerMove('dashSlash', 'LMB');
+    return;
+  }
+  const order = ['combo1', 'combo2', 'combo3', 'combo3b', 'combo4'];
   const key = order[state.comboIndex % order.length];
   state.comboIndex = (state.comboIndex + 1) % order.length;
-  state.comboResetTimer = 1.45;
+  state.comboResetTimer = 1.65;
   triggerMove(key, 'LMB');
+}
+
+function triggerRightClickMove() {
+  // 连击 2 段以上按右键 -> 派生炫酷「太极回风 · 八卦斩」！
+  if (state.comboIndex >= 2 && state.comboResetTimer > 0) {
+    state.comboIndex = 0;
+    state.comboResetTimer = 0;
+    triggerMove('taijiRing', 'RMB');
+  } else {
+    triggerMove('parry', 'RMB');
+  }
 }
 
 function toggleThirdPerson(force = null) {
@@ -243,15 +401,28 @@ function toggleAutoRoutine(force = null) {
 
 function toggleSniperMode(force = null) {
   state.sniperMode = force !== null ? force : !state.sniperMode;
-  sniperPillEl.textContent = `AWP 御剑靶场 [T]：${state.sniperMode ? '开启中' : '关闭'}`;
+  sniperPillEl.textContent = `敌方火力 [T]：${state.sniperMode ? '高压火力全开' : '智能演武'}`;
   sniperPillEl.className = state.sniperMode ? 'on' : 'off';
   if (!state.sniperMode) {
-    sniperAI.charging = false;
-    sniperLaser.visible = false;
+    sniperAI.cooldown = 3.8;
+    showMoveBanner('智能演武模式', '敌人正常游走切磋，可自由练习连招与弹刀');
   } else {
-    sniperAI.cooldown = 1.2;
-    showMoveBanner('以剑御狙 · 开启', '红线锁定瞬间按右键「云剑化劲」，四两拨千斤！');
+    sniperAI.cooldown = 0.8;
+    showMoveBanner('高压实战 · 火力全开！', '全员提速压迫！善用游身步 [C]、云剑弹反与万剑归宗 [E]！');
   }
+}
+
+function updateAliveHud() {
+  const total = map.targets.length;
+  const alive = map.targets.filter((t) => t.alive).length;
+  if (alive === 0) {
+    aliveValEl.textContent = `0 / ${total}（已清场 · 按 R 重开）`;
+    alivePillEl.classList.add('cleared');
+  } else {
+    aliveValEl.textContent = `${alive} / ${total}`;
+    alivePillEl.classList.remove('cleared');
+  }
+  return alive;
 }
 
 function resetTargets() {
@@ -260,26 +431,67 @@ function resetTargets() {
     t.respawnTimer = 0;
     t.fallAngle = 0;
     t.pivot.rotation.x = 0;
+    t.root.position.set(t.baseX, t.baseY, t.baseZ);
+    if (t.ai) {
+      t.ai.knifeState = 'chase';
+      t.ai.kbX = 0;
+      t.ai.kbZ = 0;
+      t.ai.jumpY = 0;
+      t.ai.jumpVel = 0;
+    }
   });
-  showMoveBanner('靶场重置', '全部练狙标靶已立起');
+  sniperAI.charging = false;
+  sniperLaser.visible = false;
+  sniperAI.cooldown = 1.6;
+  player.hp = 100;
+  player.qi = 100;
+  updateAliveHud();
+  showMoveBanner('新回合开始', '全体 9 名 CS 战术对手已满员就位（每名仅一条命）');
 }
 
-// ===== 命中标靶逻辑 =====
-function hitTarget(target, moveName, isHeadshot, hitPos) {
+// ===== 命中敌人逻辑（每名机器人仅一条命，阵亡后不再复活！） =====
+function hitTarget(target, moveName, isHeadshot, hitPos, knockbackForce = 7.5) {
   if (!target.alive) return;
   target.alive = false;
-  target.respawnTimer = 4.2;
   player.hits += 1;
+  player.qi = Math.min(100, player.qi + 10);
   sound.playTargetHit(isHeadshot);
-  spawnParticles(hitPos, isHeadshot ? 0xffdf7a : 0xd6b078, isHeadshot ? 18 : 12, 7.5);
+  spawnParticles(hitPos, isHeadshot ? 0xffdf7a : 0x9ef5ff, isHeadshot ? 20 : 14, 8.2);
+  spawnSlashCross(hitPos, isHeadshot ? 0xffe27a : 0x98f7ff);
+  registerComboHit();
+
+  // 给倒地敌人施加真实击飞推力
+  if (target.ai) {
+    const pushDir = target.root.position.clone().sub(player.pos);
+    pushDir.y = 0;
+    if (pushDir.lengthSq() < 0.01) pushDir.set(0, 0, -1);
+    pushDir.normalize();
+    target.ai.kbX = pushDir.x * knockbackForce;
+    target.ai.kbZ = pushDir.z * knockbackForce;
+  }
+
+  if (isHeadshot) {
+    state.slowMoTimer = Math.max(state.slowMoTimer, 0.055);
+  }
   addKillFeed('太极侠', moveName, isHeadshot ? `${target.name} (爆头!)` : target.name);
+
+  // 检查是否已全歼清场
+  const aliveLeft = updateAliveHud();
+  if (aliveLeft === 0) {
+    sniperAI.charging = false;
+    sniperLaser.visible = false;
+    sound.playUltimateCast();
+    showMoveBanner('清场完胜 · 太极独尊！', `全部 ${map.targets.length} 名对手已阵亡 — 按 [R] 开启下一回合`);
+    state.bannerTimer = 5.5;
+    addKillFeed('回合胜利', '全歼敌军', '按 [R] 开启下一回合');
+  }
 }
 
-// ===== 发射剑气波 =====
-function spawnSwordWave(def) {
+// ===== 发射剑气波（支持单发、双弧交叉、穿透巨剑气） =====
+function spawnSwordWave(def, yawOffset = 0) {
   const eyeY = player.pos.y + (player.crouching ? 1.04 : 1.54);
-  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw, 0, 'YXZ')).normalize();
-  const origin = new THREE.Vector3(player.pos.x, eyeY - 0.12, player.pos.z).addScaledVector(dir, 1.0);
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(player.pitch, player.yaw + yawOffset, 0, 'YXZ')).normalize();
+  const origin = new THREE.Vector3(player.pos.x, eyeY - 0.12, player.pos.z).addScaledVector(dir, 1.05);
 
   const mesh = createSwordWaveMesh(def.projShape, def.projColor);
   mesh.position.copy(origin);
@@ -291,10 +503,53 @@ function spawnSwordWave(def) {
     pos: origin,
     dir,
     speed: def.projSpeed || 46,
-    life: 1.75,
+    life: def.piercing ? 2.1 : 1.75,
+    piercing: !!def.piercing,
+    hitSet: new Set(),
     moveName: def.name,
     color: def.projColor,
     shape: def.projShape,
+  });
+}
+
+// ===== CT 特警消音步枪曳光弹 =====
+function fireRifleBullet(shooter, targetPos) {
+  const muzzle = shooter.getMuzzleWorld(new THREE.Vector3());
+  // 轻微真实散布，不至于枪枪锁死
+  const spread = new THREE.Vector3((Math.random() - 0.5) * 0.75, (Math.random() - 0.5) * 0.45, (Math.random() - 0.5) * 0.75);
+  const dir = targetPos.clone().add(spread).sub(muzzle).normalize();
+
+  const group = new THREE.Group();
+  const core = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.032, 0.032, 1.35, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffd27a })
+  );
+  core.rotation.x = Math.PI / 2;
+  const glow = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.068, 0.02, 1.9, 6),
+    new THREE.MeshBasicMaterial({ color: 0xff9234, transparent: true, opacity: 0.6 })
+  );
+  glow.rotation.x = Math.PI / 2;
+  glow.position.z = -0.35;
+  group.add(core, glow);
+  group.position.copy(muzzle);
+  group.lookAt(muzzle.clone().add(dir));
+  scene.add(group);
+
+  sound.playRifleShot();
+  spawnParticles(muzzle, 0xffcc66, 4, 3.2);
+
+  bullets.push({
+    mesh: group,
+    core,
+    glow,
+    pos: muzzle,
+    dir,
+    speed: 25,
+    life: 2.8,
+    deflected: false,
+    isRifle: true,
+    shooter,
   });
 }
 
@@ -427,6 +682,18 @@ function updatePlayerPhysics(dt) {
       player.vel.z = (player.vel.z / hSpeed) * maxSpeed * 1.15;
     }
   }
+
+  // 游身步瞬影滑步推力覆盖
+  if (state.dashTimer > 0) {
+    state.dashTimer -= dt;
+    player.vel.x = state.dashDir.x * 19.5;
+    player.vel.z = state.dashDir.z * 19.5;
+    if (Math.random() < 0.65) {
+      spawnParticles(new THREE.Vector3(player.pos.x, player.pos.y + 0.95, player.pos.z), 0x8ef5ff, 2, 2.2);
+    }
+  }
+  if (state.dashCooldown > 0) state.dashCooldown -= dt;
+  if (state.dashSlashWindow > 0) state.dashSlashWindow -= dt;
 
   // 重力
   player.vel.y -= 18.6 * dt;
@@ -589,6 +856,13 @@ function updateTaijiCombat(dt, rawTime) {
     state.comboResetTimer -= dt;
     if (state.comboResetTimer <= 0) state.comboIndex = 0;
   }
+  if (state.hitComboTimer > 0) {
+    state.hitComboTimer -= dt;
+    if (state.hitComboTimer <= 0) {
+      state.hitCombo = 0;
+      comboHudEl.classList.remove('show');
+    }
+  }
 
   // 自动套路连舞模式 (Q)
   if (state.autoRoutine && !state.activeMove) {
@@ -602,11 +876,11 @@ function updateTaijiCombat(dt, rawTime) {
     }
   }
 
-  // 默认持剑待机姿势（太极起势抱剑感）
-  const idleSway = Math.sin(rawTime * 1.9) * 0.018;
-  const moveSway = player.grounded ? Math.sin(player.bobTime * 0.5) * 0.025 : 0;
-  let pos = [0.3 + moveSway, -0.25 + idleSway, -0.58];
-  let rot = [-0.52 + idleSway * 1.5, 0.22, -0.26];
+  // 默认持剑待机姿势（略微抬升，让精细五指握柄、八角剑首红穗与鎏金护腕完整呈现在右下 HUD 上方）
+  const idleSway = Math.sin(rawTime * 1.9) * 0.016;
+  const moveSway = player.grounded ? Math.sin(player.bobTime * 0.5) * 0.022 : 0;
+  let pos = [0.27 + moveSway, -0.175 + idleSway, -0.55];
+  let rot = [-0.46 + idleSway * 1.4, 0.24, -0.22];
   let bodyYaw = 0;
   let trailActive = false;
 
@@ -620,14 +894,45 @@ function updateTaijiCombat(dt, rawTime) {
     bodyYaw = p.bodyYaw || 0;
     trailActive = t > 0.05 && t < 0.92;
 
-    // 剑气发射时间点
-    if (m.def.projectile && !m.waveSpawned && t >= 0.34) {
-      m.waveSpawned = true;
-      spawnSwordWave(m.def);
+    // 剑气发射时间点（支持三连星刺连发 & 双弧交叉齐射！）
+    if (m.def.projectile) {
+      if (m.def.id === 'combo3b') {
+        const thresholds = [0.16, 0.44, 0.72];
+        while (m.burstFired < thresholds.length && t >= thresholds[m.burstFired]) {
+          const offset = (m.burstFired - 1) * 0.04;
+          spawnSwordWave(m.def, offset);
+          sound.playSwordWhoosh('sharp');
+          m.burstFired += 1;
+        }
+      } else if (!m.waveSpawned && t >= (m.def.id === 'dashSlash' ? 0.14 : 0.3)) {
+        m.waveSpawned = true;
+        if (m.def.projCount === 2) {
+          spawnSwordWave(m.def, -0.055);
+          spawnSwordWave(m.def, 0.055);
+        } else {
+          spawnSwordWave(m.def, 0);
+        }
+      }
     }
 
-    // 近战剑招命中标靶判定
-    if (m.def.reach > 0 && t >= 0.2 && t <= 0.72) {
+    // 太极回风·八卦斩：周身 360° 爆发巨型八卦剑环震退斩杀周围敌人！
+    if (m.def.aoeRadius && !m.aoeTriggered && t >= 0.25) {
+      m.aoeTriggered = true;
+      spawnBaguaWave(new THREE.Vector3(player.pos.x, player.pos.y + 0.12, player.pos.z), 0xffe07d, 3.6, true, 0.75);
+      spawnBaguaWave(new THREE.Vector3(player.pos.x, player.pos.y + 1.15, player.pos.z), 0x8ef5ff, 3.0, true, 0.55);
+      state.screenShake = 0.65;
+      for (const target of map.targets) {
+        if (!target.alive || m.meleeHitSet.has(target)) continue;
+        const center = target.getWorldCenter();
+        if (center.distanceTo(player.pos) <= m.def.aoeRadius) {
+          m.meleeHitSet.add(target);
+          hitTarget(target, m.def.name, false, center, 13.5);
+        }
+      }
+    }
+
+    // 近战剑招命中敌人判定
+    if (m.def.reach > 0 && t >= 0.16 && t <= 0.78) {
       const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
       const eye = new THREE.Vector3(player.pos.x, player.pos.y + 1.35, player.pos.z);
       for (const target of map.targets) {
@@ -637,9 +942,10 @@ function updateTaijiCombat(dt, rawTime) {
         const dist = toT.length();
         if (dist <= m.def.reach) {
           toT.y = 0;
-          if (toT.lengthSq() < 0.01 || fwd.dot(toT.normalize()) > 0.25) {
+          if (toT.lengthSq() < 0.01 || fwd.dot(toT.normalize()) > 0.22) {
             m.meleeHitSet.add(target);
-            hitTarget(target, m.def.name, false, center);
+            const kb = m.def.id === 'combo4' || m.def.id === 'dashSlash' ? 12.0 : 7.5;
+            hitTarget(target, m.def.name, false, center, kb);
           }
         }
       }
@@ -711,57 +1017,87 @@ function updateTaijiCombat(dt, rawTime) {
 
 // ===== 更新标靶动画、剑气波、AWP 狙击靶场与弹反 =====
 function updateTargetsAndProjectiles(dt, rawTime) {
-  // 1. CS 1.6 战术敌人巡逻移动、瞄准玩家、狙击屏息与受击倒地动画
+  // 1. CS 1.6 战术敌人全面智能 AI（每名敌人仅一条命，阵亡后保持倒地不再自动复活）
+  const playerAimPos = new THREE.Vector3(player.pos.x, player.pos.y + (player.crouching ? 0.9 : 1.32), player.pos.z);
   for (const t of map.targets) {
-    if (t.alive && t.moveAxis === 'x') {
-      t.root.position.x = t.baseX + Math.sin(rawTime * t.moveSpeed + t.phase) * t.moveRange;
-    }
-    if (!t.alive) {
-      t.respawnTimer -= dt;
-      if (t.respawnTimer <= 0) {
-        t.alive = true;
-      }
-    }
-    const isChargingSniper = state.sniperMode && sniperAI.charging && sniperAI.shooter === t;
+    const isChargingSniper = sniperAI.charging && sniperAI.shooter === t;
     updateCsEnemyAnimation(t, {
       dt,
       rawTime,
       playerPos: player.pos,
       isChargingSniper,
+      highIntensity: state.sniperMode,
+      incomingWaves: swordWaves,
+      onRifleShoot: (enemy) => {
+        fireRifleBullet(enemy, playerAimPos);
+      },
+      onKnifeStrike: (enemy, dist) => {
+        if (dist > 3.55) return;
+        // 若玩家正在游身步瞬闪 -> 踏雪无痕完美闪避！
+        if (state.dashTimer > 0) {
+          showMoveBanner('踏雪无痕 · 瞬闪！', '完美躲过教官劈刺，接左键一闪反击！');
+          registerComboHit('瞬闪成功！按左键反杀！');
+          return;
+        }
+        // 若玩家处于太极剑弹反/化劲窗口 -> 金铁弹刀震入大破防硬直！
+        if (isInParryWindow()) {
+          sound.playBladeClash();
+          triggerParryFlash();
+          state.slowMoTimer = 0.095;
+          state.screenShake = 0.65;
+          player.parries += 1;
+          player.qi = Math.min(100, player.qi + 22);
+          if (enemy.ai) {
+            enemy.ai.knifeState = 'stagger';
+            enemy.ai.knifeTimer = 1.9;
+          }
+          const clashPos = enemy.getWorldCenter().lerp(playerAimPos, 0.45);
+          spawnParticles(clashPos, 0xffe27a, 22, 8.5);
+          spawnSlashCross(clashPos, 0xffe27a);
+          showMoveBanner('金铁弹刀 · 破防！', `震退${enemy.name}，趁其破防一剑斩之！`);
+          registerComboHit('弹刀破防！');
+          addKillFeed('太极侠', '太极弹刀', `${enemy.name} (破防!)`);
+        } else {
+          player.hp = Math.max(10, player.hp - 10);
+          state.screenShake = 0.5;
+          sound.playSwordWhoosh('sharp');
+          spawnParticles(playerAimPos, 0xff5a36, 10, 4.5);
+          addKillFeed(enemy.name, 'M9 战术匕首', '太极侠 (-10气血)');
+        }
+      },
     });
   }
 
-  // 2. 更新玩家发射的剑气波
+  // 2. 更新玩家发射的剑气波（支持青龙破军/瞬步一闪穿透多名敌人！）
   for (let i = swordWaves.length - 1; i >= 0; i--) {
     const w = swordWaves[i];
     w.life -= dt;
     w.pos.addScaledVector(w.dir, w.speed * dt);
     w.mesh.position.copy(w.pos);
-    if (w.shape === 'ring') {
-      w.mesh.rotation.z += dt * 11;
+    if (w.shape === 'ring' || w.shape === 'dragon') {
+      w.mesh.rotation.z += dt * 12;
     }
-    w.mesh.scale.addScalar(dt * 0.45);
+    w.mesh.scale.addScalar(dt * 0.42);
 
-    let hit = false;
-    // 检测命中标靶
+    let stopped = false;
     for (const target of map.targets) {
-      if (!target.alive) continue;
+      if (!target.alive || w.hitSet.has(target)) continue;
       const head = target.getHeadCenter();
       const body = target.getWorldCenter();
-      if (w.pos.distanceTo(head) < 0.72) {
-        hitTarget(target, w.moveName, true, head);
-        hit = true;
-        break;
-      }
-      if (w.pos.distanceTo(body) < 1.12) {
-        hitTarget(target, w.moveName, false, body);
-        hit = true;
-        break;
+      const hitRadius = w.piercing ? 1.48 : 1.15;
+      if (w.pos.distanceTo(head) < 0.78) {
+        w.hitSet.add(target);
+        hitTarget(target, w.moveName, true, head, w.piercing ? 13 : 8);
+        if (!w.piercing) { stopped = true; break; }
+      } else if (w.pos.distanceTo(body) < hitRadius) {
+        w.hitSet.add(target);
+        hitTarget(target, w.moveName, false, body, w.piercing ? 12 : 7.5);
+        if (!w.piercing) { stopped = true; break; }
       }
     }
 
-    if (hit || w.life <= 0 || pointHitsSolid(w.pos, 0.12)) {
-      if (!hit && w.life > 0) {
+    if (stopped || w.life <= 0 || pointHitsSolid(w.pos, 0.12)) {
+      if (!stopped && w.life > 0) {
         spawnParticles(w.pos, w.color, 6, 3.2);
       }
       scene.remove(w.mesh);
@@ -769,46 +1105,110 @@ function updateTargetsAndProjectiles(dt, rawTime) {
     }
   }
 
-  // 3. AWP 御剑靶场 AI（红线锁定 -> 响起 AWP 枪声发射子弹）
-  if (state.sniperMode) {
-    if (!sniperAI.charging) {
-      sniperAI.cooldown -= dt;
-      if (sniperAI.cooldown <= 0) {
-        const aliveSnipers = map.sniperPoints.filter((s) => s.alive);
-        if (aliveSnipers.length > 0) {
-          sniperAI.shooter = aliveSnipers[Math.floor(Math.random() * aliveSnipers.length)];
-          sniperAI.charging = true;
-          sniperAI.chargeTime = 0;
-        } else {
-          sniperAI.cooldown = 1.0;
-        }
+  // 2.5 更新万剑归宗自动追踪青金飞剑！
+  for (let i = spiritSwords.length - 1; i >= 0; i--) {
+    const s = spiritSwords[i];
+    if (s.delay > 0) {
+      s.delay -= dt;
+      s.mesh.rotation.z += dt * 8;
+      if (s.delay <= 0) {
+        sound.playSwordWhoosh('sharp');
       }
+      continue;
+    }
+    s.life -= dt;
+    // 自动重新索敌（如果原目标已倒，飞剑智能改道追杀下一个活着的敌人！）
+    if (!s.target || !s.target.alive) {
+      const candidates = map.targets.filter((t) => t.alive);
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => a.getWorldCenter().distanceTo(s.pos) - b.getWorldCenter().distanceTo(s.pos));
+        s.target = candidates[0];
+      }
+    }
+    if (s.target && s.target.alive) {
+      const desired = s.target.getHeadCenter().sub(s.pos).normalize();
+      s.dir.lerp(desired, Math.min(1, dt * 8.5)).normalize();
+    }
+    s.pos.addScaledVector(s.dir, s.speed * dt);
+    s.mesh.position.copy(s.pos);
+    s.mesh.lookAt(s.pos.clone().add(s.dir));
+
+    let hit = false;
+    for (const target of map.targets) {
+      if (!target.alive) continue;
+      if (s.pos.distanceTo(target.getHeadCenter()) < 1.05 || s.pos.distanceTo(target.getWorldCenter()) < 1.25) {
+        hitTarget(target, '万剑归宗 · 灵剑', true, target.getHeadCenter(), 14);
+        hit = true;
+        break;
+      }
+    }
+    if (hit || s.life <= 0 || pointHitsSolid(s.pos, 0.1)) {
+      spawnParticles(s.pos, 0x98f7ff, 8, 5.0);
+      scene.remove(s.mesh);
+      spiritSwords.splice(i, 1);
+    }
+  }
+
+  // 2.8 更新八卦震荡光阵 & 十字剑痕闪光
+  for (let i = shockwaves.length - 1; i >= 0; i--) {
+    const sw = shockwaves[i];
+    sw.life -= dt;
+    const prog = 1 - Math.max(0, sw.life / sw.maxLife);
+    sw.mesh.scale.setScalar(1 + prog * sw.grow);
+    if (sw.spin) sw.mesh.rotation.z += dt * sw.spin;
+    if (sw.isCross) sw.mesh.lookAt(camera.position);
+    sw.mesh.traverse((ch) => {
+      if (ch.material) ch.material.opacity = Math.max(0, (1 - prog) * 0.9);
+    });
+    if (sw.life <= 0) {
+      scene.remove(sw.mesh);
+      shockwaves.splice(i, 1);
+    }
+  }
+
+  // 3. AWP 狙击手闪身 Peek 激光锁定 AI（智能演武模式温和试探，T 键高压实战高频交叉狙击！）
+  if (!sniperAI.charging) {
+    sniperAI.cooldown -= dt;
+    if (sniperAI.cooldown <= 0) {
+      const aliveSnipers = map.sniperPoints.filter((s) => s.alive);
+      if (aliveSnipers.length > 0) {
+        sniperAI.shooter = aliveSnipers[Math.floor(Math.random() * aliveSnipers.length)];
+        sniperAI.charging = true;
+        sniperAI.chargeTime = 0;
+        sniperAI.chargeDuration = state.sniperMode ? 0.95 : 1.3;
+      } else {
+        sniperAI.cooldown = 1.2;
+      }
+    }
+  } else {
+    if (!sniperAI.shooter || !sniperAI.shooter.alive) {
+      sniperAI.charging = false;
+      sniperLaser.visible = false;
+      sniperAI.cooldown = state.sniperMode ? 1.1 : 3.2;
     } else {
-      if (!sniperAI.shooter || !sniperAI.shooter.alive) {
+      sniperAI.chargeTime += dt;
+      const muzzle = sniperAI.shooter.getMuzzleWorld(new THREE.Vector3());
+      sniperAI.aimPoint.set(player.pos.x, player.pos.y + (player.crouching ? 0.9 : 1.35), player.pos.z);
+
+      sniperLaser.visible = true;
+      const posAttr = sniperLaser.geometry.attributes.position;
+      posAttr.setXYZ(0, muzzle.x, muzzle.y, muzzle.z);
+      posAttr.setXYZ(1, sniperAI.aimPoint.x, sniperAI.aimPoint.y, sniperAI.aimPoint.z);
+      posAttr.needsUpdate = true;
+
+      const urgency = sniperAI.chargeTime / sniperAI.chargeDuration;
+      sniperLaserMat.opacity = urgency > 0.72 ? (Math.sin(rawTime * 45) > 0 ? 1 : 0.2) : 0.72;
+
+      if (sniperAI.chargeTime >= sniperAI.chargeDuration) {
+        fireAwpBullet(sniperAI.shooter, sniperAI.aimPoint);
+        // 开完一枪后狙击手立刻下蹲换位（地道 CS 老狙习惯！）
+        if (sniperAI.shooter.ai) {
+          sniperAI.shooter.ai.crouchTarget = 0.9;
+          sniperAI.shooter.ai.strafeTimer = 1.4;
+        }
         sniperAI.charging = false;
         sniperLaser.visible = false;
-        sniperAI.cooldown = 1.4;
-      } else {
-        sniperAI.chargeTime += dt;
-        const muzzle = sniperAI.shooter.getMuzzleWorld(new THREE.Vector3());
-        sniperAI.aimPoint.set(player.pos.x, player.pos.y + (player.crouching ? 0.9 : 1.35), player.pos.z);
-
-        // 激光瞄准线闪烁预警
-        sniperLaser.visible = true;
-        const posAttr = sniperLaser.geometry.attributes.position;
-        posAttr.setXYZ(0, muzzle.x, muzzle.y, muzzle.z);
-        posAttr.setXYZ(1, sniperAI.aimPoint.x, sniperAI.aimPoint.y, sniperAI.aimPoint.z);
-        posAttr.needsUpdate = true;
-
-        const urgency = sniperAI.chargeTime / sniperAI.chargeDuration;
-        sniperLaserMat.opacity = urgency > 0.72 ? (Math.sin(rawTime * 45) > 0 ? 1 : 0.2) : 0.72;
-
-        if (sniperAI.chargeTime >= sniperAI.chargeDuration) {
-          fireAwpBullet(sniperAI.shooter, sniperAI.aimPoint);
-          sniperAI.charging = false;
-          sniperLaser.visible = false;
-          sniperAI.cooldown = 2.0 + Math.random() * 1.1;
-        }
+        sniperAI.cooldown = state.sniperMode ? 1.5 + Math.random() * 0.9 : 4.2 + Math.random() * 2.0;
       }
     }
   }
@@ -850,12 +1250,18 @@ function updateTargetsAndProjectiles(dt, rawTime) {
         continue;
       }
 
+      // 游身步瞬影闪避无敌窗口：直接化影躲过子弹！
+      if (distToPlayer < 1.15 && state.dashTimer > 0) {
+        continue;
+      }
+
       // 未能弹反被击中
       if (distToPlayer < 0.72) {
-        player.hp = Math.max(10, player.hp - 15);
-        state.screenShake = 0.65;
-        spawnParticles(b.pos, 0xff5a36, 12, 5.5);
-        addKillFeed(b.shooter ? b.shooter.name : 'AWP 狙击台', 'AWP', '太极侠 (-15气血)');
+        const dmg = b.isRifle ? 7 : 15;
+        player.hp = Math.max(10, player.hp - dmg);
+        state.screenShake = b.isRifle ? 0.32 : 0.65;
+        spawnParticles(b.pos, 0xff5a36, b.isRifle ? 7 : 12, 5.5);
+        addKillFeed(b.shooter ? b.shooter.name : '敌方火力', b.isRifle ? 'M4A1-S' : 'AWP', `太极侠 (-${dmg}气血)`);
         scene.remove(b.mesh);
         bullets.splice(i, 1);
         continue;
@@ -1061,7 +1467,7 @@ document.addEventListener('mousedown', (e) => {
   if (e.button === 0) {
     triggerLightCombo();
   } else if (e.button === 2) {
-    triggerMove('parry', 'RMB');
+    triggerRightClickMove();
   }
 });
 
@@ -1095,6 +1501,14 @@ window.addEventListener('keydown', (e) => {
     case 'Digit5':
       if (state.autoRoutine) toggleAutoRoutine(false);
       triggerMove('skill5', '5');
+      break;
+    case 'KeyC':
+      if (state.autoRoutine) toggleAutoRoutine(false);
+      triggerTaijiDash();
+      break;
+    case 'KeyE':
+      if (state.autoRoutine) toggleAutoRoutine(false);
+      triggerMove('wanjian', 'E');
       break;
     case 'KeyF':
       if (state.autoRoutine) toggleAutoRoutine(false);
