@@ -82,11 +82,24 @@ const touchInput = {
   lookLastY: 0,
 };
 
-let touchModeOverride = null; // null: 自动检测, true: 强制开启, false: 强制关闭
-function detectTouchEnvironment() {
-  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  return coarse || hasTouch || window.innerWidth <= 900;
+let touchModeOverride = null; // null: 仅确认移动端时自动开启（默认关闭）, true: 手动开启, false: 手动关闭
+function detectMobileDevice() {
+  // 1. 现代浏览器 User-Agent Client Hints 权威移动设备标志
+  if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') {
+    if (navigator.userAgentData.mobile) return true;
+  }
+  const ua = navigator.userAgent || '';
+  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|HarmonyOS|Mobile/i.test(ua);
+  // 兼容 iPadOS 13+（UA 伪装为 MacIntel，但多点触控且主指针为 coarse）
+  const isIPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  const isCoarsePrimary = Boolean(
+    window.matchMedia &&
+      window.matchMedia('(pointer: coarse)').matches &&
+      window.matchMedia('(hover: none)').matches
+  );
+  // 仅当明确识别为移动设备 UA/iPadOS，或主输入明确为纯触屏（无鼠标悬停）时才开启 H5 模式；
+  // PC 桌面端（含触控屏笔记本、窄窗口浏览器）一律默认关闭！
+  return isMobileUA || isIPadOS || isCoarsePrimary;
 }
 
 // ===== Three.js 基础 =====
@@ -103,20 +116,20 @@ scene.add(camera);
 function applyViewportLayout() {
   const w = window.innerWidth;
   const h = window.innerHeight;
-  const isTouch = touchModeOverride !== null ? touchModeOverride : detectTouchEnvironment();
+  const isTouch = touchModeOverride !== null ? touchModeOverride : detectMobileDevice();
   document.body.classList.toggle('touch-mode', isTouch);
   if (typeof state !== 'undefined') state.touchMode = isTouch;
   if (btnToggleTouch) {
     btnToggleTouch.textContent =
       touchModeOverride === null
-        ? `H5 触控按键：自动（当前${isTouch ? '开启' : '关闭'}）`
-        : `H5 触控按键：${isTouch ? '手动开启' : '手动关闭'}`;
+        ? `H5 触控模式：${isTouch ? '已自动开启（移动端）' : '关闭（仅移动端自动开启）'}`
+        : `H5 触控模式：${isTouch ? '已手动开启' : '已手动关闭'}`;
   }
-  // 移动端限制像素比兼顾清晰度与高帧率；竖屏增大 FOV 防止左右视野过窄
+  // 移动端限制像素比兼顾清晰度与高帧率；仅 H5 竖屏模式下增大 FOV 防止左右视野过窄
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2));
   renderer.setSize(w, h);
   camera.aspect = w / h;
-  camera.fov = w < h ? 88 : 74;
+  camera.fov = isTouch && w < h ? 88 : 74;
   camera.updateProjectionMatrix();
 }
 
