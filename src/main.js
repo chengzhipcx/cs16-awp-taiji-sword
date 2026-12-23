@@ -48,11 +48,49 @@ const comboCountEl = document.getElementById('combo-count');
 const comboRankEl = document.getElementById('combo-rank');
 const comboTipEl = document.getElementById('combo-tip');
 const slotEls = Array.from(document.querySelectorAll('#skill-bar .slot'));
+const btnToggleTouch = document.getElementById('btn-toggle-touch');
+const modePillEl = document.getElementById('mode-pill');
+const touchLookPadEl = document.getElementById('touch-look-pad');
+const joystickZoneEl = document.getElementById('joystick-zone');
+const joystickKnobEl = document.getElementById('joystick-knob');
+const mBtnAttack = document.getElementById('m-btn-attack');
+const mAtkLabelEl = document.getElementById('m-atk-label');
+const mAtkSubEl = document.getElementById('m-atk-sub');
+const mBtnParry = document.getElementById('m-btn-parry');
+const mParryLabelEl = document.getElementById('m-parry-label');
+const mBtnDash = document.getElementById('m-btn-dash');
+const mBtnUlt = document.getElementById('m-btn-ult');
+const mBtnJump = document.getElementById('m-btn-jump');
+const mBtnCrouch = document.getElementById('m-btn-crouch');
+const mBtnCam = document.getElementById('m-btn-cam');
+const mBtnFlourish = document.getElementById('m-btn-flourish');
+const mBtnReset = document.getElementById('m-btn-reset');
+const mBtnMenu = document.getElementById('m-btn-menu');
+const mArtBtns = Array.from(document.querySelectorAll('.m-art-btn'));
+
+// ===== H5 移动设备 / 触控状态 =====
+const touchInput = {
+  joyX: 0, // -1..1 (左右)
+  joyY: 0, // -1..1 (前后，上为正)
+  jumpQueued: false,
+  crouchToggle: false,
+  joyPointerId: null,
+  joyOriginX: 0,
+  joyOriginY: 0,
+  lookPointerId: null,
+  lookLastX: 0,
+  lookLastY: 0,
+};
+
+let touchModeOverride = null; // null: 自动检测, true: 强制开启, false: 强制关闭
+function detectTouchEnvironment() {
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  return coarse || hasTouch || window.innerWidth <= 900;
+}
 
 // ===== Three.js 基础 =====
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -61,6 +99,26 @@ renderer.toneMappingExposure = 1.06;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.08, 320);
 scene.add(camera);
+
+function applyViewportLayout() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const isTouch = touchModeOverride !== null ? touchModeOverride : detectTouchEnvironment();
+  document.body.classList.toggle('touch-mode', isTouch);
+  if (typeof state !== 'undefined') state.touchMode = isTouch;
+  if (btnToggleTouch) {
+    btnToggleTouch.textContent =
+      touchModeOverride === null
+        ? `H5 触控按键：自动（当前${isTouch ? '开启' : '关闭'}）`
+        : `H5 触控按键：${isTouch ? '手动开启' : '手动关闭'}`;
+  }
+  // 移动端限制像素比兼顾清晰度与高帧率；竖屏增大 FOV 防止左右视野过窄
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2));
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.fov = w < h ? 88 : 74;
+  camera.updateProjectionMatrix();
+}
 
 // 构建 CS 1.6 练狙场地图
 const map = buildAwpTaijiMap(scene);
@@ -107,6 +165,7 @@ const player = {
 
 const state = {
   pointerLocked: false,
+  touchMode: false,
   thirdPerson: false,
   autoRoutine: false,
   routineIdx: 0,
@@ -302,6 +361,10 @@ function triggerTaijiDash() {
   if (keys['KeyS']) dir.sub(fwd);
   if (keys['KeyD']) dir.add(right);
   if (keys['KeyA']) dir.sub(right);
+  if (Math.hypot(touchInput.joyX, touchInput.joyY) > 0.15) {
+    dir.addScaledVector(fwd, touchInput.joyY);
+    dir.addScaledVector(right, touchInput.joyX);
+  }
   if (dir.lengthSq() < 0.01) dir.copy(fwd);
   dir.normalize();
   state.dashDir.copy(dir);
@@ -401,8 +464,8 @@ function toggleAutoRoutine(force = null) {
 
 function toggleSniperMode(force = null) {
   state.sniperMode = force !== null ? force : !state.sniperMode;
-  sniperPillEl.textContent = `敌方火力 [T]：${state.sniperMode ? '高压火力全开' : '智能演武'}`;
-  sniperPillEl.className = state.sniperMode ? 'on' : 'off';
+  sniperPillEl.textContent = `火力 [T]：${state.sniperMode ? '高压全开' : '智能演武'}`;
+  sniperPillEl.className = `hud-pill-btn ${state.sniperMode ? 'on' : 'off'}`;
   if (!state.sniperMode) {
     sniperAI.cooldown = 3.8;
     showMoveBanner('智能演武模式', '敌人正常游走切磋，可自由练习连招与弹刀');
@@ -625,7 +688,7 @@ function pointHitsSolid(p, radius = 0.08) {
 }
 
 function updatePlayerPhysics(dt) {
-  const crouchWanted = !!keys['ControlLeft'] || !!keys['ControlRight'];
+  const crouchWanted = !!keys['ControlLeft'] || !!keys['ControlRight'] || touchInput.crouchToggle;
   const walking = !!keys['ShiftLeft'] || !!keys['ShiftRight'];
   player.crouching = crouchWanted;
   const height = player.crouching ? player.crouchHeight : player.standHeight;
@@ -637,7 +700,7 @@ function updatePlayerPhysics(dt) {
   if (keys['ArrowUp']) player.pitch = Math.min(1.25, player.pitch + turnSpeed * 0.7 * dt);
   if (keys['ArrowDown']) player.pitch = Math.max(-1.25, player.pitch - turnSpeed * 0.7 * dt);
 
-  // 输入方向（相对 yaw）
+  // 输入方向（融合 WASD 与 H5 虚拟摇杆 360° 无级输入）
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
   const wishDir = new THREE.Vector3();
@@ -645,10 +708,16 @@ function updatePlayerPhysics(dt) {
   if (keys['KeyS']) wishDir.sub(forward);
   if (keys['KeyD']) wishDir.add(right);
   if (keys['KeyA']) wishDir.sub(right);
+  const joyMag = Math.hypot(touchInput.joyX, touchInput.joyY);
+  if (joyMag > 0.08) {
+    wishDir.addScaledVector(forward, touchInput.joyY);
+    wishDir.addScaledVector(right, touchInput.joyX);
+  }
+  const wishScale = wishDir.lengthSq() > 0 ? Math.min(1, joyMag > 0.08 ? joyMag : 1) : 0;
   if (wishDir.lengthSq() > 0) wishDir.normalize();
 
   // CS 1.6 风格速度：持刀/太极剑满速 7.8 m/s，静步 3.9，蹲行 3.1
-  const maxSpeed = player.crouching ? 3.1 : walking ? 3.9 : 7.8;
+  const maxSpeed = (player.crouching ? 3.1 : walking ? 3.9 : 7.8) * (wishScale > 0 ? Math.max(0.35, wishScale) : 1);
 
   if (player.grounded) {
     // 地面阻尼与响应加速
@@ -666,12 +735,14 @@ function updatePlayerPhysics(dt) {
       player.vel.z = (player.vel.z / hSpeed) * maxSpeed;
     }
 
-    // 跳跃（支持 CS 经典蹲跳稍高一点，轻松上 1.6m 大箱！）
-    if (keys['Space']) {
+    // 跳跃（支持 CS 经典蹲跳稍高一点，兼容 H5 触控跳跃按钮！）
+    if (keys['Space'] || touchInput.jumpQueued) {
       player.vel.y = player.crouching ? 8.15 : 7.65;
       player.grounded = false;
+      touchInput.jumpQueued = false;
     }
   } else {
+    touchInput.jumpQueued = false;
     // CS 风格空中微调 (air strafe)
     const airAccel = 14.0;
     player.vel.x += wishDir.x * airAccel * dt;
@@ -1402,9 +1473,12 @@ function drawRadar() {
   radarCtx.fill();
 }
 
-// ===== 输入事件绑定 =====
+// ===== 输入事件绑定（PC 键鼠 + H5 多点触控） =====
+applyViewportLayout();
+
 function requestLock() {
   sound.ensureContext();
+  if (state.touchMode) return; // H5 移动端不请求 Pointer Lock，直接走多指摇杆+划屏
   if (canvas.requestPointerLock) {
     try {
       const res = canvas.requestPointerLock();
@@ -1414,6 +1488,17 @@ function requestLock() {
     } catch {
       // 某些嵌套容器不支持 Pointer Lock，退化为方向键/点击操控
     }
+  }
+}
+
+function resetTouchControlsState() {
+  touchInput.joyX = 0;
+  touchInput.joyY = 0;
+  touchInput.joyPointerId = null;
+  touchInput.lookPointerId = null;
+  touchInput.jumpQueued = false;
+  if (joystickKnobEl) {
+    joystickKnobEl.style.transform = 'translate(-50%, -50%)';
   }
 }
 
@@ -1437,18 +1522,173 @@ btnDemo.addEventListener('click', () => {
   requestLock();
 });
 
+btnToggleTouch.addEventListener('click', () => {
+  if (touchModeOverride === null) touchModeOverride = !state.touchMode;
+  else if (touchModeOverride === true) touchModeOverride = false;
+  else touchModeOverride = null;
+  applyViewportLayout();
+});
+
+// 顶部状态栏可点击（PC / H5 均支持一键点选）
+modePillEl.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.ensureContext();
+  toggleAutoRoutine();
+});
+sniperPillEl.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sound.ensureContext();
+  toggleSniperMode();
+});
+bgmPillEl.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const on = sound.toggleGuqinBgm();
+  bgmPillEl.textContent = `古琴 [M]：${on ? '开' : '关'}`;
+  bgmPillEl.className = `hud-pill-btn ${on ? 'on' : 'off'}`;
+});
+
+// H5 移动端快捷顶栏按钮
+function bindTap(el, handler) {
+  if (!el) return;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sound.ensureContext();
+    handler(e);
+  });
+}
+
+bindTap(mBtnCam, () => toggleThirdPerson());
+bindTap(mBtnFlourish, () => {
+  if (state.autoRoutine) toggleAutoRoutine(false);
+  triggerMove('flourish');
+});
+bindTap(mBtnReset, () => resetTargets());
+bindTap(mBtnMenu, () => {
+  resetTouchControlsState();
+  overlay.classList.remove('hidden');
+});
+
+// H5 右手战斗轮盘按键
+bindTap(mBtnAttack, () => {
+  if (state.autoRoutine) toggleAutoRoutine(false);
+  triggerLightCombo();
+});
+bindTap(mBtnParry, () => {
+  if (state.autoRoutine) toggleAutoRoutine(false);
+  triggerRightClickMove();
+});
+bindTap(mBtnDash, () => {
+  if (state.autoRoutine) toggleAutoRoutine(false);
+  triggerTaijiDash();
+});
+bindTap(mBtnUlt, () => {
+  if (state.autoRoutine) toggleAutoRoutine(false);
+  triggerMove('wanjian', 'E');
+});
+bindTap(mBtnJump, () => {
+  touchInput.jumpQueued = true;
+});
+bindTap(mBtnCrouch, () => {
+  touchInput.crouchToggle = !touchInput.crouchToggle;
+  mBtnCrouch.classList.toggle('active', touchInput.crouchToggle);
+});
+
+// H5 中下五式快捷招式胶囊
+mArtBtns.forEach((btn, idx) => {
+  bindTap(btn, () => {
+    if (state.autoRoutine) toggleAutoRoutine(false);
+    triggerMove(btn.dataset.move, String(idx + 1));
+  });
+});
+
+// H5 左下 360° 虚拟摇杆（Pointer Events 多指独立跟踪）
+const JOY_MAX_RADIUS = 44;
+function updateJoystickByClient(clientX, clientY) {
+  let dx = clientX - touchInput.joyOriginX;
+  let dy = clientY - touchInput.joyOriginY;
+  const dist = Math.hypot(dx, dy);
+  if (dist > JOY_MAX_RADIUS) {
+    dx = (dx / dist) * JOY_MAX_RADIUS;
+    dy = (dy / dist) * JOY_MAX_RADIUS;
+  }
+  touchInput.joyX = dx / JOY_MAX_RADIUS;
+  touchInput.joyY = -dy / JOY_MAX_RADIUS; // 向上推为前进 (+1)
+  joystickKnobEl.style.transform = `translate(calc(-50% + ${dx.toFixed(1)}px), calc(-50% + ${dy.toFixed(1)}px))`;
+}
+
+joystickZoneEl.addEventListener('pointerdown', (e) => {
+  if (touchInput.joyPointerId !== null) return;
+  e.preventDefault();
+  e.stopPropagation();
+  sound.ensureContext();
+  touchInput.joyPointerId = e.pointerId;
+  const rect = joystickZoneEl.getBoundingClientRect();
+  touchInput.joyOriginX = rect.left + rect.width / 2;
+  touchInput.joyOriginY = rect.top + rect.height / 2;
+  joystickZoneEl.setPointerCapture?.(e.pointerId);
+  updateJoystickByClient(e.clientX, e.clientY);
+});
+
+joystickZoneEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== touchInput.joyPointerId) return;
+  e.preventDefault();
+  updateJoystickByClient(e.clientX, e.clientY);
+});
+
+function releaseJoystick(e) {
+  if (e.pointerId !== touchInput.joyPointerId) return;
+  touchInput.joyPointerId = null;
+  touchInput.joyX = 0;
+  touchInput.joyY = 0;
+  joystickKnobEl.style.transform = 'translate(-50%, -50%)';
+}
+joystickZoneEl.addEventListener('pointerup', releaseJoystick);
+joystickZoneEl.addEventListener('pointercancel', releaseJoystick);
+
+// H5 空白区划屏自由转视角（支持与左手摇杆并发！）
+touchLookPadEl.addEventListener('pointerdown', (e) => {
+  if (touchInput.lookPointerId !== null) return;
+  if (!overlay.classList.contains('hidden')) return;
+  e.preventDefault();
+  sound.ensureContext();
+  touchInput.lookPointerId = e.pointerId;
+  touchInput.lookLastX = e.clientX;
+  touchInput.lookLastY = e.clientY;
+  touchLookPadEl.setPointerCapture?.(e.pointerId);
+});
+
+touchLookPadEl.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== touchInput.lookPointerId) return;
+  e.preventDefault();
+  const dx = e.clientX - touchInput.lookLastX;
+  const dy = e.clientY - touchInput.lookLastY;
+  touchInput.lookLastX = e.clientX;
+  touchInput.lookLastY = e.clientY;
+  const sens = 0.0052;
+  player.yaw -= dx * sens;
+  player.pitch = Math.max(-1.25, Math.min(1.25, player.pitch - dy * sens));
+});
+
+function releaseLook(e) {
+  if (e.pointerId !== touchInput.lookPointerId) return;
+  touchInput.lookPointerId = null;
+}
+touchLookPadEl.addEventListener('pointerup', releaseLook);
+touchLookPadEl.addEventListener('pointercancel', releaseLook);
+
 canvas.addEventListener('click', () => {
-  if (!state.pointerLocked && overlay.classList.contains('hidden')) {
+  if (!state.touchMode && !state.pointerLocked && overlay.classList.contains('hidden')) {
     requestLock();
   }
 });
 
 document.addEventListener('pointerlockchange', () => {
   state.pointerLocked = document.pointerLockElement === canvas;
-  if (!state.pointerLocked) {
+  if (!state.pointerLocked && !state.touchMode) {
     overlay.classList.remove('hidden');
     for (const k in keys) keys[k] = false;
-  } else {
+  } else if (state.pointerLocked) {
     overlay.classList.add('hidden');
   }
 });
@@ -1462,6 +1702,8 @@ document.addEventListener('mousemove', (e) => {
 
 document.addEventListener('mousedown', (e) => {
   if (!overlay.classList.contains('hidden')) return;
+  if (state.touchMode) return; // H5 触控模式由专属按钮处理，防止点按钮/划屏误出剑
+  if (e.target && e.target.closest && e.target.closest('button, #top-bar, #mobile-top-actions, #touch-controls')) return;
   sound.ensureContext();
   if (state.autoRoutine) toggleAutoRoutine(false);
   if (e.button === 0) {
@@ -1528,8 +1770,8 @@ window.addEventListener('keydown', (e) => {
       break;
     case 'KeyM': {
       const on = sound.toggleGuqinBgm();
-      bgmPillEl.textContent = `古琴环境音 [M]：${on ? '开启' : '关闭'}`;
-      bgmPillEl.className = on ? 'on' : 'off';
+      bgmPillEl.textContent = `古琴 [M]：${on ? '开' : '关'}`;
+      bgmPillEl.className = `hud-pill-btn ${on ? 'on' : 'off'}`;
       break;
     }
   }
@@ -1539,11 +1781,8 @@ window.addEventListener('keyup', (e) => {
   keys[e.code] = false;
 });
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-});
+window.addEventListener('resize', applyViewportLayout);
+window.addEventListener('orientationchange', () => setTimeout(applyViewportLayout, 120));
 
 // ===== 主循环 =====
 const clock = new THREE.Clock();
@@ -1599,10 +1838,20 @@ function animate() {
     }
   }
 
-  // 更新 HUD 数值与雷达
+  // 更新 HUD 数值、H5 动态派生按钮高亮与雷达
   hpValEl.textContent = Math.round(player.hp);
   qiValEl.textContent = Math.round(player.qi);
   scoreValEl.textContent = `${player.hits} / ${player.parries}`;
+  if (state.touchMode) {
+    const dashReady = state.dashSlashWindow > 0;
+    mBtnAttack.classList.toggle('derive', dashReady);
+    mAtkLabelEl.textContent = dashReady ? '一闪' : '连剑';
+    mAtkSubEl.textContent = dashReady ? '派生!' : `${(state.comboIndex % 5) + 1}/5式`;
+
+    const baguaReady = state.comboIndex >= 2 && state.comboResetTimer > 0;
+    mBtnParry.classList.toggle('derive', baguaReady);
+    mParryLabelEl.textContent = baguaReady ? '八卦斩' : '化劲';
+  }
   drawRadar();
 
   renderer.render(scene, camera);

@@ -2,7 +2,13 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <title>CS 1.6 练狙场 · 太极剑法修习场 (awp_taiji)</title>
   </head>
   <body>
@@ -16,12 +22,20 @@
         <div id="map-label">awp_india_taiji</div>
       </div>
 
-      <!-- 顶部中央：模式状态 & 招式提示 -->
+      <!-- 顶部中央：模式状态 & 快捷点击栏（PC与H5通用可点击） -->
       <div id="top-bar">
         <div id="alive-pill">敌方存活：<span id="alive-val">9 / 9</span></div>
-        <div id="mode-pill">修习模式 · <span id="mode-status">自由演练</span></div>
-        <div id="sniper-pill" class="off">敌方火力 [T]：智能演武</div>
-        <div id="bgm-pill" class="off">古琴环境音 [M]：关闭</div>
+        <button id="mode-pill" class="hud-pill-btn" type="button">修习 · <span id="mode-status">自由演练</span></button>
+        <button id="sniper-pill" class="hud-pill-btn off" type="button">火力 [T]：智能演武</button>
+        <button id="bgm-pill" class="hud-pill-btn off" type="button">古琴 [M]：关</button>
+      </div>
+
+      <!-- H5 移动端快捷顶栏（视角 / 重开 / 挽剑花 / 菜单） -->
+      <div id="mobile-top-actions">
+        <button id="m-btn-cam" class="m-top-btn" type="button">视角</button>
+        <button id="m-btn-flourish" class="m-top-btn" type="button">剑花</button>
+        <button id="m-btn-reset" class="m-top-btn" type="button">重开</button>
+        <button id="m-btn-menu" class="m-top-btn" type="button">菜单</button>
       </div>
 
       <!-- 右侧中部：武侠连击评级 & 派生招式提示 -->
@@ -94,6 +108,39 @@
           <span>[ESC] 菜单</span>
         </div>
       </div>
+
+      <!-- ===== H5 移动端多点触控操控层（左手摇杆 + 划屏转视角 + 右手轮盘剑招） ===== -->
+      <div id="touch-controls">
+        <!-- 空白处划屏转视角底层（不拦截按钮事件） -->
+        <div id="touch-look-pad"></div>
+
+        <!-- 左下：360° 虚拟摇杆 -->
+        <div id="joystick-zone">
+          <div id="joystick-base">
+            <div id="joystick-knob"></div>
+          </div>
+          <div id="joystick-hint">移动</div>
+        </div>
+
+        <!-- 中下：五式经典剑招快捷胶囊（横/竖屏自适应） -->
+        <div id="mobile-arts-bar">
+          <button class="m-art-btn" type="button" data-move="skill1">指路</button>
+          <button class="m-art-btn" type="button" data-move="skill2">魁星</button>
+          <button class="m-art-btn" type="button" data-move="skill3">抄水</button>
+          <button class="m-art-btn" type="button" data-move="skill4">拦扫</button>
+          <button class="m-art-btn" type="button" data-move="skill5">捞月</button>
+        </div>
+
+        <!-- 右下：手游弧形战斗轮盘 -->
+        <div id="touch-action-pad">
+          <button id="m-btn-jump" class="m-act-btn small" type="button">跳</button>
+          <button id="m-btn-crouch" class="m-act-btn small" type="button">蹲</button>
+          <button id="m-btn-dash" class="m-act-btn med dash" type="button"><span>游身</span><small>闪避</small></button>
+          <button id="m-btn-parry" class="m-act-btn med parry" type="button"><span id="m-parry-label">化劲</span><small>弹反</small></button>
+          <button id="m-btn-ult" class="m-act-btn med ult" type="button"><span>万剑</span><small>剑阵</small></button>
+          <button id="m-btn-attack" class="m-act-btn main" type="button"><span id="m-atk-label">连剑</span><small id="m-atk-sub">五式</small></button>
+        </div>
+      </div>
     </div>
 
     <!-- CS 1.6 复古半透明启动 / 暂停菜单 -->
@@ -132,6 +179,7 @@
             <div class="cs-actions">
               <button id="btn-play" class="cs-btn primary">进入练狙场修习太极剑</button>
               <button id="btn-demo" class="cs-btn">第三人称直接演练套路</button>
+              <button id="btn-toggle-touch" class="cs-btn subtle" type="button">H5 触控按键：自动识别</button>
             </div>
           </div>
         </div>
