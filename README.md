@@ -13,7 +13,9 @@
 
 ## 在线体验
 
-👉 **[立即进入太极剑修习场](https://cs16-taiji.ok.kimi.link)**
+👉 **[通过专属域名进入太极剑修习场](https://taiji.codercheng.xyz)**
+
+备用地址：[Kimi 静态托管](https://cs16-taiji.ok.kimi.link)
 
 ![第三人称太极套路与 AWP 御剑靶场演示](docs/images/gameplay-demo.gif)
 
@@ -95,7 +97,7 @@ npm run preview
 - 向 `main` 分支推送代码或创建 Pull Request 时触发，也支持手动运行构建检查。
 - 使用 Node.js 20 执行 `npm ci` 和 `npm run build`。
 - 构建成功后，将 `dist/` 保存为可下载的工作流产物，保留 7 天。
-- 推送到 `main` 且构建成功后，自动部署到 [cs16-taiji.ok.kimi.link](https://cs16-taiji.ok.kimi.link)，并验证公开页面。
+- 推送到 `main` 且构建成功后，同时自动部署到 [taiji.codercheng.xyz](https://taiji.codercheng.xyz)（GitHub Pages）和 [cs16-taiji.ok.kimi.link](https://cs16-taiji.ok.kimi.link)（Kimi 静态托管），并验证公开页面。
 - 发布凭据保存在 GitHub Actions 加密 Secrets 中；每次部署都会轮换刷新令牌，PR 不会执行部署或读取发布凭据。
 
 工作流定义位于 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)。
